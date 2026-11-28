@@ -1,0 +1,420 @@
+-- ============================================================================
+-- PREVIOUS SCRIPT INSTANCE KILL SWITCH
+-- ============================================================================
+local getgenv = getgenv or function() return _G end
+local genv = getgenv()
+
+if genv.MyScript_Cleanup and type(genv.MyScript_Cleanup) == "function" then
+    pcall(genv.MyScript_Cleanup)
+    genv.MyScript_Cleanup = nil
+end
+
+local cleanupTasks = {}
+local isAlive = true
+local isOnline = false
+
+local function registerCleanup(item)
+    table.insert(cleanupTasks, item)
+    return item
+end
+
+local function cleanup()
+    isAlive = false
+    isOnline = false
+    genv.ToolLearner_Handler = nil
+
+    for _, item in ipairs(cleanupTasks) do
+        pcall(function()
+            if typeof(item) == "RBXScriptConnection" then
+                item:Disconnect()
+            elseif typeof(item) == "Instance" then
+                item:Destroy()
+            elseif type(item) == "thread" then
+                task.cancel(item)
+            elseif type(item) == "function" then
+                item()
+            end
+        end)
+    end
+    table.clear(cleanupTasks)
+
+    if genv.MyScript_Cleanup == cleanup then
+        genv.MyScript_Cleanup = nil
+    end
+end
+
+genv.MyScript_Cleanup = cleanup
+
+-- ============================================================================
+-- MAIN SCRIPT SETUP (UI + ON-SCREEN LOG BOX)
+-- ============================================================================
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+local guiParent
+if type(gethui) == "function" then
+    guiParent = gethui()
+else
+    local success = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if success then
+        guiParent = game:GetService("CoreGui")
+    else
+        guiParent = player:WaitForChild("PlayerGui")
+    end
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "Gui_" .. math.random(10000, 99999)
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 2147483647
+screenGui.IgnoreGuiInset = true
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+screenGui.Parent = guiParent
+registerCleanup(screenGui)
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Parent = screenGui
+mainFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+mainFrame.Size = UDim2.new(0, 150, 0, 75)
+mainFrame.Position = UDim2.new(0.3, 0, 0.35, -38)
+mainFrame.Draggable = true
+mainFrame.Active = true
+
+local status = Instance.new("TextLabel")
+status.Parent = mainFrame
+status.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+status.Size = UDim2.new(0, 150, 0, 23)
+status.Position = UDim2.new(0, 0, 0, -23)
+status.Text = "Status: Offline"
+status.TextColor3 = Color3.fromRGB(255, 0, 0)
+status.TextScaled = true
+
+local function createButton(name, text, x, y, width, height)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Parent = mainFrame
+    btn.Text = text
+    btn.Size = UDim2.new(0, width, 0, height)
+    btn.Position = UDim2.new(0, x, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true
+    btn.AutoButtonColor = true
+    btn.BorderSizePixel = 0
+    return btn
+end
+
+local onBtn = createButton("OnBtn", "On", 8, 12, 60, 23)
+local offBtn = createButton("OffBtn", "Off", 82, 12, 60, 23)
+local destroyBtn = createButton("DestroyBtn", "Destroy", 8, 43, 85, 23)
+local clearBtn = createButton("ClearBtn", "Clear", 98, 43, 44, 23)
+
+-- On-screen Log Window attached under mainFrame
+local logFrame = Instance.new("Frame")
+logFrame.Name = "LogFrame"
+logFrame.Parent = mainFrame
+logFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+logFrame.BackgroundTransparency = 0.15
+logFrame.BorderSizePixel = 1
+logFrame.BorderColor3 = Color3.fromRGB(80, 80, 80)
+logFrame.Size = UDim2.new(0, 270, 0, 145)
+logFrame.Position = UDim2.new(0, 0, 1, 4)
+
+local logScroll = Instance.new("ScrollingFrame")
+logScroll.Parent = logFrame
+logScroll.Size = UDim2.new(1, -6, 1, -6)
+logScroll.Position = UDim2.new(0, 3, 0, 3)
+logScroll.BackgroundTransparency = 1
+logScroll.BorderSizePixel = 0
+logScroll.ScrollBarThickness = 5
+logScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+logScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Parent = logScroll
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 2)
+
+local logLines = {}
+
+local function addLog(text, color)
+    print(text)
+    if not isAlive or not logScroll.Parent then return end
+
+    -- When the UI hits 45 lines, copy everything to clipboard and clear the box
+    if #logLines >= 45 then
+        local tempText = {}
+        for _, lbl in ipairs(logLines) do
+            table.insert(tempText, lbl.Text)
+        end
+        
+        if type(setclipboard) == "function" then
+            pcall(setclipboard, table.concat(tempText, "\n"))
+        end
+        
+        for _, lbl in ipairs(logLines) do
+            if lbl and lbl.Parent then lbl:Destroy() end
+        end
+        table.clear(logLines)
+        
+        -- Add System Message
+        local sysLbl = Instance.new("TextLabel")
+        sysLbl.BackgroundTransparency = 1
+        sysLbl.Size = UDim2.new(1, -6, 0, 0)
+        sysLbl.AutomaticSize = Enum.AutomaticSize.Y
+        sysLbl.Font = Enum.Font.Code
+        sysLbl.TextSize = 11
+        sysLbl.TextColor3 = Color3.fromRGB(255, 150, 255)
+        sysLbl.TextXAlignment = Enum.TextXAlignment.Left
+        sysLbl.TextWrapped = true
+        sysLbl.Text = "[System] Logs full! Copied to clipboard & cleared."
+        sysLbl.Parent = logScroll
+        table.insert(logLines, sysLbl)
+    end
+
+    local lbl = Instance.new("TextLabel")
+    lbl.BackgroundTransparency = 1
+    lbl.Size = UDim2.new(1, -6, 0, 0)
+    lbl.AutomaticSize = Enum.AutomaticSize.Y
+    lbl.Font = Enum.Font.Code
+    lbl.TextSize = 11
+    lbl.TextColor3 = color or Color3.fromRGB(230, 230, 230)
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextWrapped = true
+    lbl.Text = text
+    lbl.Parent = logScroll
+
+    table.insert(logLines, lbl)
+
+    task.defer(function()
+        if logScroll and logScroll.Parent then
+            local maxY = math.max(0, logScroll.AbsoluteCanvasSize.Y - logScroll.AbsoluteWindowSize.Y)
+            logScroll.CanvasPosition = Vector2.new(0, maxY)
+        end
+    end)
+end
+
+registerCleanup(clearBtn.MouseButton1Click:Connect(function()
+    for _, lbl in ipairs(logLines) do
+        if lbl and lbl.Parent then lbl:Destroy() end
+    end
+    table.clear(logLines)
+end))
+
+-- ============================================================================
+-- TOOL LEARNER (ARGUMENT SERIALIZER, REMOTE SPY, & TOOL INSPECTOR)
+-- ============================================================================
+local function serializeValue(val, depth)
+    depth = depth or 0
+    if val == nil then return "nil" end
+    if depth > 2 then return tostring(val) end
+
+    local t = typeof(val)
+    if t == "Instance" then
+        local ok, name = pcall(function() return val:GetFullName() end)
+        return (ok and name or tostring(val)) .. " (" .. val.ClassName .. ")"
+    elseif t == "CFrame" then
+        return "CFrame(" .. tostring(val) .. ")"
+    elseif t == "Vector3" then
+        return string.format("Vector3(%.2f, %.2f, %.2f)", val.X, val.Y, val.Z)
+    elseif t == "Color3" then
+        return string.format("Color3.fromRGB(%d, %d, %d)", math.round(val.R * 255), math.round(val.G * 255), math.round(val.B * 255))
+    elseif t == "string" then
+        return string.format("%q", val)
+    elseif t == "table" then
+        local parts = {}
+        local count = 0
+        for k, v in pairs(val) do
+            count += 1
+            if count > 8 then
+                table.insert(parts, "...")
+                break
+            end
+            table.insert(parts, "[" .. serializeValue(k, depth + 1) .. "]=" .. serializeValue(v, depth + 1))
+        end
+        return "{" .. table.concat(parts, ", ") .. "}"
+    else
+        return tostring(val)
+    end
+end
+
+local function logRemoteCall(method, remoteObj, args)
+    if not isAlive or not isOnline then return end
+    if type(args) ~= "table" then return end
+    
+    local formatted = {}
+    for i = 1, (args.n or #args) do
+        local success, result = pcall(serializeValue, args[i])
+        formatted[i] = success and result or tostring(args[i])
+    end
+
+    local ok, fullName = pcall(function() return remoteObj:GetFullName() end)
+    local path = ok and fullName or tostring(remoteObj)
+
+    addLog(string.format("[%s] %s(%s)", method, path, table.concat(formatted, ", ")), Color3.fromRGB(120, 220, 255))
+end
+
+local hookedRemotes = setmetatable({}, { __mode = "k" })
+local function hookSpecificRemote(remote)
+    if hookedRemotes[remote] or type(hookfunction) ~= "function" then return end
+    hookedRemotes[remote] = true
+
+    local success = pcall(function()
+        if remote:IsA("RemoteEvent") then
+            local oldFire = remote.FireServer
+            hookfunction(oldFire, function(self, ...)
+                local handler = genv.ToolLearner_Handler
+                if handler then task.spawn(handler, "FireServer (Direct)", self, table.pack(...)) end
+                return oldFire(self, ...)
+            end)
+        elseif remote:IsA("RemoteFunction") then
+            local oldInvoke = remote.InvokeServer
+            hookfunction(oldInvoke, function(self, ...)
+                local handler = genv.ToolLearner_Handler
+                if handler then task.spawn(handler, "InvokeServer (Direct)", self, table.pack(...)) end
+                return oldInvoke(self, ...)
+            end)
+        end
+    end)
+    
+    if success then
+        addLog("  -> Hooked Remote: " .. remote.Name, Color3.fromRGB(0, 255, 150))
+    end
+end
+
+local function inspectScript(scriptObj)
+    local source
+    local methodUsed = ""
+
+    if type(decompile) == "function" then
+        local success, result = pcall(decompile, scriptObj)
+        if success and result then 
+            source = result 
+            methodUsed = "decompile"
+        end
+    end
+    
+    if not source and type(getscriptsource) == "function" then
+        local success, result = pcall(getscriptsource, scriptObj)
+        if success and result then 
+            source = result 
+            methodUsed = "getscriptsource"
+        end
+    end
+
+    if source and #source > 0 then
+        addLog("[Source] " .. scriptObj.Name .. " -> Copied to Clipboard!", Color3.fromRGB(255, 150, 255))
+        if type(setclipboard) == "function" then
+            pcall(setclipboard, "-- Decompiled via " .. methodUsed .. " --\n\n" .. source)
+        end
+        print("\n=== SOURCE: " .. scriptObj.Name .. " ===\n" .. source .. "\n=======================\n")
+    else
+        addLog("[Failed] Could not decompile " .. scriptObj.Name, Color3.fromRGB(255, 100, 100))
+    end
+end
+
+local function ensureRemoteHook()
+    if genv.ToolLearner_HookInstalled then return end
+
+    local wrap = newcclosure or function(fn) return fn end
+    local isOurCall = checkcaller or function() return false end
+
+    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+        local success = pcall(function()
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+                local handler = genv.ToolLearner_Handler
+                local method = getnamecallmethod()
+                if handler and not isOurCall() and (method == "FireServer" or method == "InvokeServer" or method == "InvokeServerAsync") then
+                    task.spawn(handler, method, self, table.pack(...))
+                end
+                return oldNamecall(self, ...)
+            end))
+        end)
+        if success then
+            genv.ToolLearner_HookInstalled = true
+            addLog("Installed global remote spy.", Color3.fromRGB(180, 255, 180))
+        end
+    end
+end
+
+local hookedTools = setmetatable({}, { __mode = "k" })
+
+local function inspectTool(tool)
+    if not isAlive or not isOnline or not tool:IsA("Tool") then return end
+
+    addLog("[Equipped] Tool: " .. tool.Name, Color3.fromRGB(255, 230, 120))
+    
+    for _, desc in ipairs(tool:GetDescendants()) do
+        if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") then
+            hookSpecificRemote(desc)
+        elseif desc:IsA("LocalScript") then
+            addLog("  -> Found Script: " .. desc.Name, Color3.fromRGB(200, 200, 200))
+            inspectScript(desc)
+        end
+    end
+
+    if not hookedTools[tool] then
+        hookedTools[tool] = true
+        registerCleanup(tool.Activated:Connect(function()
+            if isAlive and isOnline then
+                addLog("[Activated] " .. tool.Name, Color3.fromRGB(255, 200, 100))
+            end
+        end))
+    end
+end
+
+local function watchCharacter(char)
+    if not char then return end
+    -- Only inspect when a Tool is equipped
+    registerCleanup(char.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") then
+            inspectTool(child)
+        end
+    end))
+end
+
+if player.Character then
+    watchCharacter(player.Character)
+end
+registerCleanup(player.CharacterAdded:Connect(watchCharacter))
+
+-- ============================================================================
+-- BUTTON CONTROLS
+-- ============================================================================
+local function setOnline()
+    isOnline = true
+    genv.ToolLearner_Handler = logRemoteCall
+
+    status.Text = "Status: Online"
+    status.TextColor3 = Color3.fromRGB(0, 255, 0)
+    addLog("--- Logging Started ---", Color3.fromRGB(0, 255, 0))
+
+    ensureRemoteHook()
+
+    -- ONLY scan the tool currently in your hands
+    if player.Character then
+        for _, child in ipairs(player.Character:GetChildren()) do
+            if child:IsA("Tool") then
+                inspectTool(child)
+            end
+        end
+    end
+end
+
+local function setOffline()
+    isOnline = false
+    genv.ToolLearner_Handler = nil
+
+    status.Text = "Status: Offline"
+    status.TextColor3 = Color3.fromRGB(255, 0, 0)
+    addLog("--- Logging Paused ---", Color3.fromRGB(255, 100, 100))
+end
+
+registerCleanup(onBtn.MouseButton1Click:Connect(setOnline))
+registerCleanup(offBtn.MouseButton1Click:Connect(setOffline))
+registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
+
+addLog("Ready. Tap 'On' then equip a tool.", Color3.fromRGB(200, 200, 200))
