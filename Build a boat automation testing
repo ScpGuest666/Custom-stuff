@@ -1,0 +1,365 @@
+-- ============================================================================
+-- PREVIOUS SCRIPT INSTANCE KILL SWITCH
+-- ============================================================================
+local getgenv = getgenv or function() return _G end
+local genv = getgenv()
+
+if genv.MyScript_Cleanup and type(genv.MyScript_Cleanup) == "function" then
+    pcall(genv.MyScript_Cleanup)
+    genv.MyScript_Cleanup = nil
+end
+
+local cleanupTasks = {}
+local isAlive = true
+
+local function registerCleanup(item)
+    table.insert(cleanupTasks, item)
+    return item
+end
+
+local function cleanup()
+    isAlive = false
+    for _, item in ipairs(cleanupTasks) do
+        pcall(function()
+            if typeof(item) == "RBXScriptConnection" then item:Disconnect()
+            elseif typeof(item) == "Instance" then item:Destroy()
+            elseif type(item) == "thread" then task.cancel(item)
+            elseif type(item) == "function" then item() end
+        end)
+    end
+    table.clear(cleanupTasks)
+    if genv.MyScript_Cleanup == cleanup then genv.MyScript_Cleanup = nil end
+end
+
+genv.MyScript_Cleanup = cleanup
+
+-- ============================================================================
+-- MAIN SCRIPT SETUP
+-- ============================================================================
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+local guiParent
+if type(gethui) == "function" then
+    guiParent = gethui()
+else
+    local success = pcall(function() return game:GetService("CoreGui").Name end)
+    if success then guiParent = game:GetService("CoreGui") else guiParent = player:WaitForChild("PlayerGui") end
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "Gui_" .. math.random(10000, 99999)
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 2147483647
+screenGui.IgnoreGuiInset = true
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+screenGui.Parent = guiParent
+registerCleanup(screenGui)
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Parent = screenGui
+mainFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+mainFrame.Size = UDim2.new(0, 150, 0, 75)
+mainFrame.Position = UDim2.new(0.3, 0, 0.5, -38)
+mainFrame.Draggable = true
+mainFrame.Active = true
+
+local status = Instance.new("TextLabel")
+status.Parent = mainFrame
+status.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+status.Size = UDim2.new(0, 150, 0, 23)
+status.Position = UDim2.new(0, 0, 0, -23)
+status.Text = "Status: Ready"
+status.TextColor3 = Color3.fromRGB(200, 200, 200)
+status.TextScaled = true
+
+local function createButton(name, text, x, y, width, height)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Parent = mainFrame
+    btn.Text = text
+    btn.Size = UDim2.new(0, width, 0, height)
+    btn.Position = UDim2.new(0, x, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true
+    btn.AutoButtonColor = true
+    btn.BorderSizePixel = 0
+    return btn
+end
+
+local spawnBtn = createButton("SpawnBtn", "Spawn", 8, 15, 60, 23)
+local randomBtn = createButton("RandomBtn", "Random", 82, 15, 60, 23)
+local destroyBtn = createButton("DestroyBtn", "Destroy", 8, 45, 60, 23)
+local scaleBtn = createButton("ScaleBtn", "Scale", 82, 45, 60, 23)
+
+-- ============================================================================
+-- RANDOM BLOCK SELECTOR
+-- ============================================================================
+local function selectRandomBlock()
+    local validBlocks = {}
+    pcall(function()
+        local blocksFrame = player.PlayerGui.BuildGui.InventoryFrame.ScrollingFrame.BlocksFrame
+        for _, child in ipairs(blocksFrame:GetChildren()) do
+            if child:IsA("GuiObject") and child.Name ~= "Selected" and child.Name ~= "UIListLayout" and child.Name ~= "UIGridLayout" then
+                local hasBlock = false
+                pcall(function() hasBlock = (player.Data[child.Name].Value > 0) end)
+                if hasBlock then table.insert(validBlocks, child.Name) end
+            end
+        end
+    end)
+
+    if #validBlocks > 0 then
+        pcall(function()
+            player.PlayerGui.BuildGui.InventoryFrame.ScrollingFrame.BlocksFrame.Selected.Value = validBlocks[math.random(1, #validBlocks)]
+        end)
+    end
+end
+
+-- ============================================================================
+-- SPAM-PROOF PLACEMENT QUEUE
+-- ============================================================================
+local isProcessing = false
+local pendingPlacements = 0
+
+local function requestPlacement()
+    pendingPlacements = pendingPlacements + 1
+    if isProcessing then return end
+    isProcessing = true
+
+    task.spawn(function()
+        local char = player.Character
+        local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not humanoid then isProcessing = false pendingPlacements = 0 return end
+
+        local tool = char:FindFirstChild("BuildingTool")
+        local wasAutoEquipped = false
+
+        if not tool then
+            local backpack = player:FindFirstChild("Backpack")
+            if backpack then
+                tool = backpack:FindFirstChild("BuildingTool")
+                if tool then
+                    humanoid:EquipTool(tool)
+                    wasAutoEquipped = true
+                    task.wait() 
+                end
+            end
+        end
+
+        if not tool or not tool:FindFirstChild("RF") then
+            if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+            isProcessing = false
+            pendingPlacements = 0
+            return
+        end
+
+        local rf = tool:FindFirstChild("RF")
+
+        while pendingPlacements > 0 and isAlive do
+            pendingPlacements = pendingPlacements - 1
+            local selectedBlockName
+            pcall(function() selectedBlockName = player.PlayerGui.BuildGui.InventoryFrame.ScrollingFrame.BlocksFrame.Selected.Value end)
+
+            if selectedBlockName then
+                local blockData
+                pcall(function() blockData = player.Data[selectedBlockName].Value end)
+                local anchor, bind = true, false
+                pcall(function()
+                    anchor = player.PlayerGui.BuildGui.InventoryFrame.MoreFrame.AnchorBlock.Anchor.Value
+                    bind = player.PlayerGui.BuildGui.InventoryFrame.MoreFrame.MakeBinds.MakeBinds.Value
+                end)
+
+                local currentHead = char:FindFirstChild("Head") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("HumanoidRootPart")
+                if currentHead then
+                    local spawnCFrame = currentHead.CFrame * CFrame.new(0, 5, 0)
+                    pcall(function() rf:InvokeServer(selectedBlockName, blockData, nil, nil, anchor, spawnCFrame, nil, bind) end)
+                end
+            end
+        end
+
+        if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+        isProcessing = false
+    end)
+end
+
+-- ============================================================================
+-- RANDOM SCALE FUNCTION
+-- ============================================================================
+local isScaling = false
+
+local function randomScaleBlocks()
+    if isScaling then return end
+    isScaling = true
+
+    task.spawn(function()
+        local success, err = pcall(function()
+            local char = player.Character
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not humanoid or not rootPart then return end
+
+            -- Find ScalingTool
+            local tool = char:FindFirstChild("ScalingTool")
+            local wasAutoEquipped = false
+
+            if not tool then
+                local backpack = player:FindFirstChild("Backpack")
+                if backpack then
+                    tool = backpack:FindFirstChild("ScalingTool")
+                    if tool then
+                        humanoid:EquipTool(tool)
+                        wasAutoEquipped = true
+                    end
+                end
+            end
+
+            if not tool or not tool:FindFirstChild("RF") then
+                status.Text = "Need ScalingTool!"
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+                return
+            end
+
+            local rf = tool:FindFirstChild("RF")
+            
+            -- Wait for tool to be fully equipped
+            local timeout = 0
+            while tool.Parent ~= char and timeout < 20 do
+                task.wait(0.05)
+                timeout = timeout + 1
+            end
+            task.wait(0.2)
+
+            -- Find the correct owner folder
+            local ownerName = player.Name
+            pcall(function()
+                if player.Settings.ShareBlocks.Value and player.Team and player.Team.TeamLeader then
+                    ownerName = player.Team.TeamLeader.Value
+                end
+            end)
+
+            local playerFolder = workspace.Blocks:FindFirstChild(ownerName)
+            local validBlocks = {}
+
+            if playerFolder then
+                for _, block in ipairs(playerFolder:GetChildren()) do
+                    if block:IsA("Model") and block.PrimaryPart and string.find(block.Name, "Block") then
+                        local distance = (block.PrimaryPart.Position - rootPart.Position).Magnitude
+                        if distance <= 10 then
+                            table.insert(validBlocks, block)
+                        end
+                    end
+                end
+            end
+
+            if #validBlocks == 0 then
+                status.Text = "No owned blocks nearby!"
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+                return
+            end
+
+            -- Pick random block
+            local targetBlock = validBlocks[math.random(1, #validBlocks)]
+            local currentSize = targetBlock.PrimaryPart.Size
+            local currentCFrame = targetBlock.PrimaryPart.CFrame
+
+            -- 1. Random scale amount & UI update
+            local scaleAmounts = {0, 0.2, 0.5, 1, 2}
+            local chosenScale = scaleAmounts[math.random(1, #scaleAmounts)]
+            
+            local scaleGui = player.PlayerGui:FindFirstChild("ScaleToolDisplayGui")
+            if scaleGui then
+                local more = scaleGui:FindFirstChild("BlockImage") and scaleGui.BlockImage:FindFirstChild("More")
+                if more then
+                    local scaleBox = more:FindFirstChild("Scale") and more.Scale:FindFirstChild("TextBox")
+                    if scaleBox then
+                        scaleBox.Text = tostring(chosenScale)
+                    end
+                end
+            end
+
+            -- 2. Visual Handles
+            local handles = Instance.new("Handles")
+            handles.Adornee = targetBlock.PrimaryPart
+            handles.Style = Enum.HandlesStyle.Resize
+            handles.Color3 = Color3.fromRGB(172, 78, 1)
+            handles.Parent = player.PlayerGui
+
+            task.wait(0.1)
+
+            -- 3. Random axis & direction
+            local axes = {"X", "Y", "Z"}
+            local randomAxis = axes[math.random(1, 3)]
+            local direction = math.random() > 0.5 and 1 or -1
+            local deltaAmount = chosenScale * direction
+
+            -- 4. Calculate new size
+            local newSize = currentSize
+            if randomAxis == "X" then
+                newSize = Vector3.new(math.max(0.05, currentSize.X + deltaAmount), currentSize.Y, currentSize.Z)
+            elseif randomAxis == "Y" then
+                newSize = Vector3.new(currentSize.X, math.max(0.05, currentSize.Y + deltaAmount), currentSize.Z)
+            else
+                newSize = Vector3.new(currentSize.X, currentSize.Y, math.max(0.05, currentSize.Z + deltaAmount))
+            end
+
+            local deltaSize = newSize - currentSize
+            local newCFrame = currentCFrame * CFrame.new(deltaSize.X / 2, deltaSize.Y / 2, deltaSize.Z / 2)
+
+            -- 5. Apply locally so server registers the change
+            targetBlock.PrimaryPart:BreakJoints()
+            targetBlock.PrimaryPart.Anchored = true
+            
+            task.wait() -- Let server register anchor
+            
+            targetBlock.PrimaryPart.CFrame = newCFrame
+            targetBlock.PrimaryPart.Size = newSize
+            
+            task.wait(0.1)
+
+            -- 6. Fire server and just check if the call completed without throwing an error
+            local invokeSuccess = pcall(function()
+                rf:InvokeServer(targetBlock, newSize, newCFrame)
+            end)
+
+            if invokeSuccess then
+                status.Text = "Scaled successfully!"
+            else
+                status.Text = "Server error!"
+            end
+
+            task.wait(0.1)
+            handles:Destroy()
+            if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+        end)
+        
+        if not success then
+            print("Scale error: ", err)
+        end
+        isScaling = false
+    end)
+end
+
+-- ============================================================================
+-- BUTTON CONNECTIONS
+-- ============================================================================
+local function onSpawnClicked()
+    status.Text = "Status: Spawning"
+    status.TextColor3 = Color3.fromRGB(0, 255, 0)
+    requestPlacement()
+end
+
+local function onRandomClicked()
+    selectRandomBlock()
+end
+
+local function onScaleClicked()
+    status.Text = "Status: Scaling..."
+    status.TextColor3 = Color3.fromRGB(255, 165, 0)
+    randomScaleBlocks()
+end
+
+registerCleanup(spawnBtn.MouseButton1Click:Connect(onSpawnClicked))
+registerCleanup(randomBtn.MouseButton1Click:Connect(onRandomClicked))
+registerCleanup(scaleBtn.MouseButton1Click:Connect(onScaleClicked))
+registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
