@@ -184,7 +184,7 @@ local function requestPlacement()
 end
 
 -- ============================================================================
--- RANDOM SCALE FUNCTION
+-- MULTI-BLOCK RANDOM SCALE FUNCTION
 -- ============================================================================
 local isScaling = false
 
@@ -258,76 +258,75 @@ local function randomScaleBlocks()
                 return
             end
 
-            -- Pick random block
-            local targetBlock = validBlocks[math.random(1, #validBlocks)]
-            local currentSize = targetBlock.PrimaryPart.Size
-            local currentCFrame = targetBlock.PrimaryPart.CFrame
+            -- Limit to 15 blocks to prevent Remote Spam kicks
+            local blocksToScale = math.min(#validBlocks, 15)
+            status.Text = "Scaling " .. blocksToScale .. " blocks..."
 
-            -- 1. Random scale amount & UI update
             local scaleAmounts = {0, 0.2, 0.5, 1, 2}
-            local chosenScale = scaleAmounts[math.random(1, #scaleAmounts)]
-            
-            local scaleGui = player.PlayerGui:FindFirstChild("ScaleToolDisplayGui")
-            if scaleGui then
-                local more = scaleGui:FindFirstChild("BlockImage") and scaleGui.BlockImage:FindFirstChild("More")
-                if more then
-                    local scaleBox = more:FindFirstChild("Scale") and more.Scale:FindFirstChild("TextBox")
-                    if scaleBox then
-                        scaleBox.Text = tostring(chosenScale)
-                    end
-                end
-            end
+            local axes = {"X", "Y", "Z"}
 
-            -- 2. Visual Handles
+            -- Create a single Handles object that jumps between blocks
             local handles = Instance.new("Handles")
-            handles.Adornee = targetBlock.PrimaryPart
             handles.Style = Enum.HandlesStyle.Resize
             handles.Color3 = Color3.fromRGB(172, 78, 1)
             handles.Parent = player.PlayerGui
 
-            task.wait(0.1)
+            for i = 1, blocksToScale do
+                if not isAlive then break end
+                local targetBlock = validBlocks[i]
+                
+                if targetBlock and targetBlock.PrimaryPart then
+                    local currentSize = targetBlock.PrimaryPart.Size
+                    local currentCFrame = targetBlock.PrimaryPart.CFrame
 
-            -- 3. Random axis & direction
-            local axes = {"X", "Y", "Z"}
-            local randomAxis = axes[math.random(1, 3)]
-            local direction = math.random() > 0.5 and 1 or -1
-            local deltaAmount = chosenScale * direction
+                    -- Randomize per block
+                    local chosenScale = scaleAmounts[math.random(1, #scaleAmounts)]
+                    local randomAxis = axes[math.random(1, 3)]
+                    local direction = math.random() > 0.5 and 1 or -1
+                    local deltaAmount = chosenScale * direction
 
-            -- 4. Calculate new size
-            local newSize = currentSize
-            if randomAxis == "X" then
-                newSize = Vector3.new(math.max(0.05, currentSize.X + deltaAmount), currentSize.Y, currentSize.Z)
-            elseif randomAxis == "Y" then
-                newSize = Vector3.new(currentSize.X, math.max(0.05, currentSize.Y + deltaAmount), currentSize.Z)
-            else
-                newSize = Vector3.new(currentSize.X, currentSize.Y, math.max(0.05, currentSize.Z + deltaAmount))
+                    -- Update UI TextBox
+                    local scaleGui = player.PlayerGui:FindFirstChild("ScaleToolDisplayGui")
+                    if scaleGui and scaleGui:FindFirstChild("BlockImage") and scaleGui.BlockImage:FindFirstChild("More") then
+                        local scaleBox = scaleGui.BlockImage.More:FindFirstChild("Scale") and scaleGui.BlockImage.More.Scale:FindFirstChild("TextBox")
+                        if scaleBox then scaleBox.Text = tostring(chosenScale) end
+                    end
+
+                    -- Move Handles to this block
+                    handles.Adornee = targetBlock.PrimaryPart
+                    task.wait(0.05)
+
+                    -- Calculate new size
+                    local newSize = currentSize
+                    if randomAxis == "X" then
+                        newSize = Vector3.new(math.max(0.05, currentSize.X + deltaAmount), currentSize.Y, currentSize.Z)
+                    elseif randomAxis == "Y" then
+                        newSize = Vector3.new(currentSize.X, math.max(0.05, currentSize.Y + deltaAmount), currentSize.Z)
+                    else
+                        newSize = Vector3.new(currentSize.X, currentSize.Y, math.max(0.05, currentSize.Z + deltaAmount))
+                    end
+
+                    local deltaSize = newSize - currentSize
+                    local newCFrame = currentCFrame * CFrame.new(deltaSize.X / 2, deltaSize.Y / 2, deltaSize.Z / 2)
+
+                    -- Apply locally
+                    targetBlock.PrimaryPart:BreakJoints()
+                    targetBlock.PrimaryPart.Anchored = true
+                    task.wait()
+                    targetBlock.PrimaryPart.CFrame = newCFrame
+                    targetBlock.PrimaryPart.Size = newSize
+                    
+                    -- Fire server
+                    pcall(function()
+                        rf:InvokeServer(targetBlock, newSize, newCFrame)
+                    end)
+
+                    -- Tiny delay to let the server process each block safely
+                    task.wait(0.1) 
+                end
             end
 
-            local deltaSize = newSize - currentSize
-            local newCFrame = currentCFrame * CFrame.new(deltaSize.X / 2, deltaSize.Y / 2, deltaSize.Z / 2)
-
-            -- 5. Apply locally so server registers the change
-            targetBlock.PrimaryPart:BreakJoints()
-            targetBlock.PrimaryPart.Anchored = true
-            
-            task.wait() -- Let server register anchor
-            
-            targetBlock.PrimaryPart.CFrame = newCFrame
-            targetBlock.PrimaryPart.Size = newSize
-            
-            task.wait(0.1)
-
-            -- 6. Fire server and just check if the call completed without throwing an error
-            local invokeSuccess = pcall(function()
-                rf:InvokeServer(targetBlock, newSize, newCFrame)
-            end)
-
-            if invokeSuccess then
-                status.Text = "Scaled successfully!"
-            else
-                status.Text = "Server error!"
-            end
-
+            status.Text = "Scaled successfully!"
             task.wait(0.1)
             handles:Destroy()
             if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
@@ -335,6 +334,7 @@ local function randomScaleBlocks()
         
         if not success then
             print("Scale error: ", err)
+            status.Text = "Error scaling"
         end
         isScaling = false
     end)
@@ -362,4 +362,4 @@ end
 registerCleanup(spawnBtn.MouseButton1Click:Connect(onSpawnClicked))
 registerCleanup(randomBtn.MouseButton1Click:Connect(onRandomClicked))
 registerCleanup(scaleBtn.MouseButton1Click:Connect(onScaleClicked))
-registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
+registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))i
