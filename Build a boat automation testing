@@ -150,7 +150,7 @@ local function requestPlacement()
                 if tool then
                     humanoid:EquipTool(tool)
                     wasAutoEquipped = true
-                    task.wait() 
+                    task.wait()
                 end
             end
         end
@@ -228,7 +228,7 @@ local function randomScaleBlocks()
             end
 
             local rf = tool:FindFirstChild("RF")
-            
+
             local timeout = 0
             while tool.Parent ~= char and timeout < 20 do
                 task.wait(0.05)
@@ -277,7 +277,7 @@ local function randomScaleBlocks()
             for i = 1, blocksToScale do
                 if not isAlive then break end
                 local targetBlock = validBlocks[i]
-                
+
                 if targetBlock and targetBlock.PrimaryPart then
                     local currentSize = targetBlock.PrimaryPart.Size
                     local currentCFrame = targetBlock.PrimaryPart.CFrame
@@ -313,12 +313,12 @@ local function randomScaleBlocks()
                     task.wait()
                     targetBlock.PrimaryPart.CFrame = newCFrame
                     targetBlock.PrimaryPart.Size = newSize
-                    
+
                     pcall(function()
                         rf:InvokeServer(targetBlock, newSize, newCFrame)
                     end)
 
-                    task.wait(0.1) 
+                    task.wait(0.1)
                 end
             end
 
@@ -327,7 +327,7 @@ local function randomScaleBlocks()
             handles:Destroy()
             if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
         end)
-        
+
         if not success then
             print("Scale error: ", err)
             status.Text = "Error scaling"
@@ -373,7 +373,7 @@ local function paintRandomBlocks()
             end
 
             local rf = tool:FindFirstChild("RF")
-            
+
             local timeout = 0
             while tool.Parent ~= char and timeout < 20 do
                 task.wait(0.05)
@@ -395,7 +395,7 @@ local function paintRandomBlocks()
                 for _, obj in ipairs(playerFolder:GetChildren()) do
                     if obj:IsA("Model") and obj.PrimaryPart then
                         local distance = (obj.PrimaryPart.Position - rootPart.Position).Magnitude
-                        if distance <= 15 then 
+                        if distance <= 15 then
                             table.insert(validObjects, obj)
                         end
                     end
@@ -412,12 +412,12 @@ local function paintRandomBlocks()
             status.Text = "Painting " .. objectsToPaint .. " objects..."
 
             local paintPayload = {}
-            
+
             for i = 1, objectsToPaint do
                 local obj = validObjects[i]
                 local randomColor = Color3.fromRGB(math.random(0, 255), math.random(0, 255), math.random(0, 255))
                 table.insert(paintPayload, {obj, randomColor})
-                
+
                 for _, part in ipairs(obj:GetDescendants()) do
                     if part:IsA("BasePart") then
                         part.Color = randomColor
@@ -431,10 +431,10 @@ local function paintRandomBlocks()
 
             status.Text = "Painted successfully!"
             task.wait(0.2)
-            
+
             if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
         end)
-        
+
         if not success then
             print("Paint error: ", err)
             status.Text = "Error painting"
@@ -444,9 +444,22 @@ local function paintRandomBlocks()
 end
 
 -- ============================================================================
--- TROWEL TOOL FUNCTIONS (Move, Copy, Rotate)
+-- TROWEL TOOL FUNCTIONS (Randomized Per-Block Move, Copy, Rotate)
 -- ============================================================================
 local isTrowelBusy = false
+local TROWEL_SEARCH_RADIUS = 30
+local TROWEL_MOVE_RADIUS = 15
+
+local function getRandomOffset(maxRadius)
+    local theta = math.random() * math.pi * 2
+    local phi = math.acos(2 * math.random() - 1)
+    local r = math.random() * maxRadius
+    return Vector3.new(
+        r * math.sin(phi) * math.cos(theta),
+        r * math.cos(phi),
+        r * math.sin(phi) * math.sin(theta)
+    )
+end
 
 local function getNearbyBlocksForTrowel(radius)
     local blocks = {}
@@ -500,7 +513,7 @@ local function performTrowelAction(actionType)
 
             if not tool or not tool:FindFirstChild("OperationRF") then
                 status.Text = "Need TrowelTool!"
-                if wasAutoEquipped then humanoid:UnequipTools() end
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
                 return
             end
 
@@ -512,47 +525,58 @@ local function performTrowelAction(actionType)
             end
             task.wait(0.2)
 
-            local blocks = getNearbyBlocksForTrowel(15)
+            local blocks = getNearbyBlocksForTrowel(TROWEL_SEARCH_RADIUS)
             if #blocks == 0 then
                 status.Text = "No blocks nearby!"
-                if wasAutoEquipped then humanoid:UnequipTools() end
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
                 return
             end
 
-            -- Find the center of the group for the reference CFrame
-            local refBlock = blocks[1]
-            local oldCFrame = refBlock.PrimaryPart.CFrame
-            local newCFrame = oldCFrame
-            local mode = actionType
+            local mode = (actionType == "Copy") and "Clone" or actionType
+            local successCount = 0
 
-            if actionType == "Move" then
-                -- Move randomly up/left/right by 5 studs
-                newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(0, 5), math.random(-5, 5))
-            elseif actionType == "Copy" then
-                -- Copy above the original by 5 studs
-                newCFrame = oldCFrame * CFrame.new(0, 5, 0)
-                mode = "Clone" -- The game's internal name for copying
-            elseif actionType == "Rotate" then
-                -- Rotate 90 degrees on the Y axis
-                newCFrame = oldCFrame * CFrame.Angles(0, math.rad(90), 0)
+            for i, block in ipairs(blocks) do
+                if not isAlive then break end
+                if block and block.Parent and block.PrimaryPart then
+                    local oldCFrame = block.PrimaryPart.CFrame
+                    local newCFrame = oldCFrame
+
+                    if actionType == "Move" then
+                        newCFrame = oldCFrame + getRandomOffset(TROWEL_MOVE_RADIUS)
+                    elseif actionType == "Copy" then
+                        newCFrame = oldCFrame + getRandomOffset(TROWEL_MOVE_RADIUS)
+                    elseif actionType == "Rotate" then
+                        newCFrame = oldCFrame * CFrame.Angles(
+                            math.rad(math.random(0, 359)),
+                            math.rad(math.random(0, 359)),
+                            math.rad(math.random(0, 359))
+                        )
+                    end
+
+                    status.Text = actionType .. "ing " .. i .. "/" .. #blocks .. "..."
+
+                    local invokeSuccess = pcall(function()
+                        rf:InvokeServer({block}, oldCFrame, newCFrame, mode)
+                    end)
+
+                    if invokeSuccess then
+                        successCount = successCount + 1
+                    end
+
+                    task.wait(0.05)
+                end
             end
 
-            status.Text = actionType .. "ing..."
-            
-            local invokeSuccess = pcall(function()
-                rf:InvokeServer(blocks, oldCFrame, newCFrame, mode)
-            end)
-
-            if invokeSuccess then
-                status.Text = actionType .. " Success!"
+            if successCount > 0 then
+                status.Text = actionType .. " Success (" .. successCount .. ")!"
             else
                 status.Text = actionType .. " Failed!"
             end
 
             task.wait(0.2)
-            if wasAutoEquipped then humanoid:UnequipTools() end
+            if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
         end)
-        
+
         if not success then
             print("Trowel error: ", err)
             status.Text = "Error!"
