@@ -59,8 +59,8 @@ registerCleanup(screenGui)
 local mainFrame = Instance.new("Frame")
 mainFrame.Parent = screenGui
 mainFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-mainFrame.Size = UDim2.new(0, 150, 0, 100)
-mainFrame.Position = UDim2.new(0.3, 0, 0.5, -50)
+mainFrame.Size = UDim2.new(0, 150, 0, 130)
+mainFrame.Position = UDim2.new(0.3, 0, 0.5, -65)
 mainFrame.Draggable = true
 mainFrame.Active = true
 
@@ -94,8 +94,12 @@ local randomBtn = createButton("RandomBtn", "Random", 82, 15, 60, 23)
 -- Row 2
 local scaleBtn = createButton("ScaleBtn", "Scale", 8, 45, 60, 23)
 local paintBtn = createButton("PaintBtn", "Paint", 82, 45, 60, 23)
--- Row 3 (Destroy is at the bottom)
-local destroyBtn = createButton("DestroyBtn", "Destroy", 15, 75, 120, 23)
+-- Row 3
+local moveBtn = createButton("MoveBtn", "Move", 8, 75, 60, 23)
+local copyBtn = createButton("CopyBtn", "Copy", 82, 75, 60, 23)
+-- Row 4
+local rotateBtn = createButton("RotateBtn", "Rotate", 8, 105, 60, 23)
+local destroyBtn = createButton("DestroyBtn", "Destroy", 82, 105, 60, 23)
 
 -- ============================================================================
 -- RANDOM BLOCK SELECTOR
@@ -188,7 +192,7 @@ local function requestPlacement()
 end
 
 -- ============================================================================
--- MULTI-BLOCK RANDOM SCALE FUNCTION (Only Blocks)
+-- MULTI-BLOCK RANDOM SCALE FUNCTION
 -- ============================================================================
 local isScaling = false
 
@@ -244,7 +248,6 @@ local function randomScaleBlocks()
 
             if playerFolder then
                 for _, block in ipairs(playerFolder:GetChildren()) do
-                    -- We keep the "Block" filter for scaling, because the game's ScaleTool specifically checks for "Block" in the name
                     if block:IsA("Model") and block.PrimaryPart and string.find(block.Name, "Block") then
                         local distance = (block.PrimaryPart.Position - rootPart.Position).Magnitude
                         if distance <= 10 then
@@ -334,7 +337,7 @@ local function randomScaleBlocks()
 end
 
 -- ============================================================================
--- RANDOM PAINT FUNCTION (Now includes Decorations & Specials)
+-- RANDOM PAINT FUNCTION
 -- ============================================================================
 local isPainting = false
 
@@ -390,7 +393,6 @@ local function paintRandomBlocks()
 
             if playerFolder then
                 for _, obj in ipairs(playerFolder:GetChildren()) do
-                    -- REMOVED the string.find filter so it can paint Decorations and Specials too
                     if obj:IsA("Model") and obj.PrimaryPart then
                         local distance = (obj.PrimaryPart.Position - rootPart.Position).Magnitude
                         if distance <= 15 then 
@@ -416,7 +418,6 @@ local function paintRandomBlocks()
                 local randomColor = Color3.fromRGB(math.random(0, 255), math.random(0, 255), math.random(0, 255))
                 table.insert(paintPayload, {obj, randomColor})
                 
-                -- Instantly update locally for visual feedback
                 for _, part in ipairs(obj:GetDescendants()) do
                     if part:IsA("BasePart") then
                         part.Color = randomColor
@@ -439,6 +440,124 @@ local function paintRandomBlocks()
             status.Text = "Error painting"
         end
         isPainting = false
+    end)
+end
+
+-- ============================================================================
+-- TROWEL TOOL FUNCTIONS (Move, Copy, Rotate)
+-- ============================================================================
+local isTrowelBusy = false
+
+local function getNearbyBlocksForTrowel(radius)
+    local blocks = {}
+    local char = player.Character
+    local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+    if not rootPart then return blocks end
+
+    local ownerName = player.Name
+    pcall(function()
+        if player.Settings.ShareBlocks.Value and player.Team and player.Team.TeamLeader then
+            ownerName = player.Team.TeamLeader.Value
+        end
+    end)
+
+    local playerFolder = workspace.Blocks:FindFirstChild(ownerName)
+    if playerFolder then
+        for _, b in ipairs(playerFolder:GetChildren()) do
+            if b:IsA("Model") and b.PrimaryPart then
+                if (b.PrimaryPart.Position - rootPart.Position).Magnitude <= radius then
+                    table.insert(blocks, b)
+                end
+            end
+        end
+    end
+    return blocks
+end
+
+local function performTrowelAction(actionType)
+    if isTrowelBusy then return end
+    isTrowelBusy = true
+
+    task.spawn(function()
+        local success, err = pcall(function()
+            local char = player.Character
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            if not humanoid then return end
+
+            local tool = char:FindFirstChild("TrowelTool")
+            local wasAutoEquipped = false
+
+            if not tool then
+                local backpack = player:FindFirstChild("Backpack")
+                if backpack then
+                    tool = backpack:FindFirstChild("TrowelTool")
+                    if tool then
+                        humanoid:EquipTool(tool)
+                        wasAutoEquipped = true
+                    end
+                end
+            end
+
+            if not tool or not tool:FindFirstChild("OperationRF") then
+                status.Text = "Need TrowelTool!"
+                if wasAutoEquipped then humanoid:UnequipTools() end
+                return
+            end
+
+            local rf = tool.OperationRF
+            local timeout = 0
+            while tool.Parent ~= char and timeout < 20 do
+                task.wait(0.05)
+                timeout = timeout + 1
+            end
+            task.wait(0.2)
+
+            local blocks = getNearbyBlocksForTrowel(15)
+            if #blocks == 0 then
+                status.Text = "No blocks nearby!"
+                if wasAutoEquipped then humanoid:UnequipTools() end
+                return
+            end
+
+            -- Find the center of the group for the reference CFrame
+            local refBlock = blocks[1]
+            local oldCFrame = refBlock.PrimaryPart.CFrame
+            local newCFrame = oldCFrame
+            local mode = actionType
+
+            if actionType == "Move" then
+                -- Move randomly up/left/right by 5 studs
+                newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(0, 5), math.random(-5, 5))
+            elseif actionType == "Copy" then
+                -- Copy above the original by 5 studs
+                newCFrame = oldCFrame * CFrame.new(0, 5, 0)
+                mode = "Clone" -- The game's internal name for copying
+            elseif actionType == "Rotate" then
+                -- Rotate 90 degrees on the Y axis
+                newCFrame = oldCFrame * CFrame.Angles(0, math.rad(90), 0)
+            end
+
+            status.Text = actionType .. "ing..."
+            
+            local invokeSuccess = pcall(function()
+                rf:InvokeServer(blocks, oldCFrame, newCFrame, mode)
+            end)
+
+            if invokeSuccess then
+                status.Text = actionType .. " Success!"
+            else
+                status.Text = actionType .. " Failed!"
+            end
+
+            task.wait(0.2)
+            if wasAutoEquipped then humanoid:UnequipTools() end
+        end)
+        
+        if not success then
+            print("Trowel error: ", err)
+            status.Text = "Error!"
+        end
+        isTrowelBusy = false
     end)
 end
 
@@ -467,8 +586,29 @@ local function onPaintClicked()
     paintRandomBlocks()
 end
 
+local function onMoveClicked()
+    status.Text = "Status: Moving..."
+    status.TextColor3 = Color3.fromRGB(0, 200, 255)
+    performTrowelAction("Move")
+end
+
+local function onCopyClicked()
+    status.Text = "Status: Copying..."
+    status.TextColor3 = Color3.fromRGB(20, 255, 169)
+    performTrowelAction("Copy")
+end
+
+local function onRotateClicked()
+    status.Text = "Status: Rotating..."
+    status.TextColor3 = Color3.fromRGB(255, 200, 0)
+    performTrowelAction("Rotate")
+end
+
 registerCleanup(spawnBtn.MouseButton1Click:Connect(onSpawnClicked))
 registerCleanup(randomBtn.MouseButton1Click:Connect(onRandomClicked))
 registerCleanup(scaleBtn.MouseButton1Click:Connect(onScaleClicked))
 registerCleanup(paintBtn.MouseButton1Click:Connect(onPaintClicked))
+registerCleanup(moveBtn.MouseButton1Click:Connect(onMoveClicked))
+registerCleanup(copyBtn.MouseButton1Click:Connect(onCopyClicked))
+registerCleanup(rotateBtn.MouseButton1Click:Connect(onRotateClicked))
 registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
