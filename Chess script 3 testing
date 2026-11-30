@@ -269,7 +269,7 @@ switchApiButton.TextScaled = true
 
 -- Depth Controls - Shrunk by 25%
 local stockfishDepth = 10 -- Default depth to 10
-local MAX_STOCKFISH_DEPTH = 15
+local MAX_STOCKFISH_DEPTH = 20
 local MIN_STOCKFISH_DEPTH = 0 -- 0 means Local AI only (No API)
 
 local depthMinusBtn = Instance.new("TextButton")
