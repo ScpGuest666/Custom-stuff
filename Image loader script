@@ -20,8 +20,8 @@ screenGui.Name = "BABFT_RainbowGlow_Loader"
 local frame = Instance.new("Frame")
 frame.Parent = screenGui
 frame.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-frame.Size = UDim2.new(0, 220, 0, 130)
-frame.Position = UDim2.new(0.3, 0, 0.5, -65)
+frame.Size = UDim2.new(0, 220, 0, 162)
+frame.Position = UDim2.new(0.3, 0, 0.5, -81)
 frame.Active = true
 frame.Draggable = true
 frame.BorderSizePixel = 2
@@ -54,7 +54,7 @@ secondFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
 
 local secondTitle = Instance.new("TextLabel")
 secondTitle.Parent = secondFrame
-secondTitle.Size = UDim2.new(1, 0, 0, 25)
+secondTitle.Size = UDim2.new(1, 0, 0, 24)
 secondTitle.BackgroundTransparency = 1
 secondTitle.Text = "  SETTINGS"
 secondTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -62,10 +62,53 @@ secondTitle.TextXAlignment = Enum.TextXAlignment.Left
 secondTitle.Font = Enum.Font.GothamBold
 secondTitle.TextSize = 14
 
+-- List Frame (Scrollable Frame Picker - medium size, draggable)
+local listFrame = Instance.new("Frame")
+listFrame.Parent = screenGui
+listFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+listFrame.Size = UDim2.new(0, 200, 0, 260)
+listFrame.Position = UDim2.new(0.3, -210, 0.5, -130)
+listFrame.Visible = false
+listFrame.Active = true
+listFrame.Draggable = true
+listFrame.BorderSizePixel = 2
+listFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+
+local listTitle = Instance.new("TextLabel")
+listTitle.Parent = listFrame
+listTitle.Size = UDim2.new(1, -66, 0, 26)
+listTitle.BackgroundTransparency = 1
+listTitle.Text = "  FRAMES (0)"
+listTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+listTitle.TextXAlignment = Enum.TextXAlignment.Left
+listTitle.Font = Enum.Font.GothamBold
+listTitle.TextSize = 13
+
+local playVideoBtn = Instance.new("TextButton")
+playVideoBtn.Parent = listFrame
+playVideoBtn.Position = UDim2.new(1, -62, 0, 3)
+playVideoBtn.Size = UDim2.new(0, 54, 0, 20)
+playVideoBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
+playVideoBtn.BorderSizePixel = 0
+playVideoBtn.Text = "Play"
+playVideoBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+playVideoBtn.Font = Enum.Font.GothamBold
+playVideoBtn.TextSize = 12
+
+local listScroll = Instance.new("ScrollingFrame")
+listScroll.Parent = listFrame
+listScroll.Position = UDim2.new(0, 8, 0, 30)
+listScroll.Size = UDim2.new(1, -16, 1, -38)
+listScroll.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+listScroll.BorderSizePixel = 1
+listScroll.BorderColor3 = Color3.fromRGB(60, 60, 60)
+listScroll.ScrollBarThickness = 6
+listScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+
 -- Settings: Block Size
 local sizeLabel = Instance.new("TextLabel")
 sizeLabel.Parent = secondFrame
-sizeLabel.Position = UDim2.new(0, 10, 0, 28)
+sizeLabel.Position = UDim2.new(0, 10, 0, 26)
 sizeLabel.Size = UDim2.new(0, 80, 0, 20)
 sizeLabel.BackgroundTransparency = 1
 sizeLabel.Text = "Block Size:"
@@ -74,7 +117,7 @@ sizeLabel.TextXAlignment = Enum.TextXAlignment.Left
 
 local sizeInput = Instance.new("TextBox")
 sizeInput.Parent = secondFrame
-sizeInput.Position = UDim2.new(0, 90, 0, 28)
+sizeInput.Position = UDim2.new(0, 90, 0, 26)
 sizeInput.Size = UDim2.new(0, 40, 0, 20)
 sizeInput.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
 sizeInput.Text = "2"
@@ -83,7 +126,7 @@ sizeInput.TextColor3 = Color3.fromRGB(255, 255, 255)
 -- Settings: Move (Grid Snap)
 local moveLabel = Instance.new("TextLabel")
 moveLabel.Parent = secondFrame
-moveLabel.Position = UDim2.new(0, 10, 0, 52)
+moveLabel.Position = UDim2.new(0, 10, 0, 49)
 moveLabel.Size = UDim2.new(0, 80, 0, 20)
 moveLabel.BackgroundTransparency = 1
 moveLabel.Text = "Move Grid:"
@@ -92,7 +135,7 @@ moveLabel.TextXAlignment = Enum.TextXAlignment.Left
 
 local moveInput = Instance.new("TextBox")
 moveInput.Parent = secondFrame
-moveInput.Position = UDim2.new(0, 90, 0, 52)
+moveInput.Position = UDim2.new(0, 90, 0, 49)
 moveInput.Size = UDim2.new(0, 40, 0, 20)
 moveInput.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
 moveInput.Text = "1"
@@ -101,8 +144,8 @@ moveInput.TextColor3 = Color3.fromRGB(255, 255, 255)
 -- Settings: Show Size
 local showSizeButton = Instance.new("TextButton")
 showSizeButton.Parent = secondFrame
-showSizeButton.Position = UDim2.new(0, 10, 0, 80)
-showSizeButton.Size = UDim2.new(0, 180, 0, 30)
+showSizeButton.Position = UDim2.new(0, 10, 0, 75)
+showSizeButton.Size = UDim2.new(0, 180, 0, 26)
 showSizeButton.BackgroundColor3 = Color3.fromRGB(60, 60, 100)
 showSizeButton.Text = "Show Size / Outline"
 showSizeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -111,8 +154,8 @@ showSizeButton.Font = Enum.Font.Gotham
 -- Settings: Rotate
 local rotateButton = Instance.new("TextButton")
 rotateButton.Parent = secondFrame
-rotateButton.Position = UDim2.new(0, 10, 0, 116)
-rotateButton.Size = UDim2.new(0, 180, 0, 30)
+rotateButton.Position = UDim2.new(0, 10, 0, 106)
+rotateButton.Size = UDim2.new(0, 180, 0, 26)
 rotateButton.BackgroundColor3 = Color3.fromRGB(100, 60, 60)
 rotateButton.Text = "Rotate Outline (90°)"
 rotateButton.TextColor3 = Color3.fromRGB(150, 150, 150)
@@ -122,8 +165,8 @@ rotateButton.AutoButtonColor = false
 -- Settings: Set Position
 local posButton = Instance.new("TextButton")
 posButton.Parent = secondFrame
-posButton.Position = UDim2.new(0, 10, 0, 152)
-posButton.Size = UDim2.new(0, 180, 0, 30)
+posButton.Position = UDim2.new(0, 10, 0, 137)
+posButton.Size = UDim2.new(0, 180, 0, 26)
 posButton.BackgroundColor3 = Color3.fromRGB(100, 100, 60)
 posButton.Text = "Set Position: OFF"
 posButton.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -132,7 +175,7 @@ posButton.Font = Enum.Font.Gotham
 -- Settings: Color Tolerance
 local tolLabel = Instance.new("TextLabel")
 tolLabel.Parent = secondFrame
-tolLabel.Position = UDim2.new(0, 10, 0, 190)
+tolLabel.Position = UDim2.new(0, 10, 0, 169)
 tolLabel.Size = UDim2.new(0, 140, 0, 20)
 tolLabel.BackgroundTransparency = 1
 tolLabel.Text = "Color Tolerance (0-255):"
@@ -141,7 +184,7 @@ tolLabel.TextXAlignment = Enum.TextXAlignment.Left
 
 local tolInput = Instance.new("TextBox")
 tolInput.Parent = secondFrame
-tolInput.Position = UDim2.new(0, 150, 0, 190)
+tolInput.Position = UDim2.new(0, 150, 0, 169)
 tolInput.Size = UDim2.new(0, 40, 0, 20)
 tolInput.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
 tolInput.Text = "15"
@@ -150,7 +193,7 @@ tolInput.TextColor3 = Color3.fromRGB(255, 255, 0)
 -- Settings: Color Snap
 local snapLabel = Instance.new("TextLabel")
 snapLabel.Parent = secondFrame
-snapLabel.Position = UDim2.new(0, 10, 0, 214)
+snapLabel.Position = UDim2.new(0, 10, 0, 192)
 snapLabel.Size = UDim2.new(0, 140, 0, 20)
 snapLabel.BackgroundTransparency = 1
 snapLabel.Text = "Color Snap (1-50):"
@@ -159,7 +202,7 @@ snapLabel.TextXAlignment = Enum.TextXAlignment.Left
 
 local snapInput = Instance.new("TextBox")
 snapInput.Parent = secondFrame
-snapInput.Position = UDim2.new(0, 150, 0, 214)
+snapInput.Position = UDim2.new(0, 150, 0, 192)
 snapInput.Size = UDim2.new(0, 40, 0, 20)
 snapInput.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
 snapInput.Text = "5"
@@ -168,7 +211,7 @@ snapInput.TextColor3 = Color3.fromRGB(0, 255, 255)
 -- Settings: RGB Display
 local rgbLabel = Instance.new("TextLabel")
 rgbLabel.Parent = secondFrame
-rgbLabel.Position = UDim2.new(0, 10, 0, 242)
+rgbLabel.Position = UDim2.new(0, 10, 0, 217)
 rgbLabel.Size = UDim2.new(0, 180, 0, 20)
 rgbLabel.BackgroundTransparency = 1
 rgbLabel.Text = "RGB: None"
@@ -184,8 +227,8 @@ rgbStroke.Transparency = 0
 -- Settings: Shadows Toggle
 local shadowButton = Instance.new("TextButton")
 shadowButton.Parent = secondFrame
-shadowButton.Position = UDim2.new(0, 10, 0, 270)
-shadowButton.Size = UDim2.new(0, 180, 0, 30)
+shadowButton.Position = UDim2.new(0, 10, 0, 242)
+shadowButton.Size = UDim2.new(0, 180, 0, 26)
 shadowButton.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
 shadowButton.Text = "Shadows: OFF"
 shadowButton.TextColor3 = Color3.fromRGB(200, 200, 200)
@@ -194,8 +237,8 @@ shadowButton.Font = Enum.Font.GothamBold
 -- Settings: Manual Color Picker
 local pickColorBtn = Instance.new("TextButton")
 pickColorBtn.Parent = secondFrame
-pickColorBtn.Position = UDim2.new(0, 10, 0, 308)
-pickColorBtn.Size = UDim2.new(0, 90, 0, 30)
+pickColorBtn.Position = UDim2.new(0, 10, 0, 274)
+pickColorBtn.Size = UDim2.new(0, 90, 0, 26)
 pickColorBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
 pickColorBtn.Text = "Pick Color"
 pickColorBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -203,8 +246,8 @@ pickColorBtn.Font = Enum.Font.GothamBold
 
 local showAllBtn = Instance.new("TextButton")
 showAllBtn.Parent = secondFrame
-showAllBtn.Position = UDim2.new(0, 110, 0, 308)
-showAllBtn.Size = UDim2.new(0, 80, 0, 30)
+showAllBtn.Position = UDim2.new(0, 110, 0, 274)
+showAllBtn.Size = UDim2.new(0, 80, 0, 26)
 showAllBtn.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
 showAllBtn.Text = "Show All"
 showAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -213,12 +256,33 @@ showAllBtn.Font = Enum.Font.GothamBold
 -- Settings: Copy From
 local copyFromBtn = Instance.new("TextButton")
 copyFromBtn.Parent = secondFrame
-copyFromBtn.Position = UDim2.new(0, 10, 0, 346)
-copyFromBtn.Size = UDim2.new(0, 180, 0, 30)
+copyFromBtn.Position = UDim2.new(0, 10, 0, 306)
+copyFromBtn.Size = UDim2.new(0, 180, 0, 26)
 copyFromBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 100)
 copyFromBtn.Text = "Copy From: OFF"
 copyFromBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 copyFromBtn.Font = Enum.Font.GothamBold
+
+-- Settings: Background Mode + Match
+local bgModeBtn = Instance.new("TextButton")
+bgModeBtn.Parent = secondFrame
+bgModeBtn.Position = UDim2.new(0, 10, 0, 338)
+bgModeBtn.Size = UDim2.new(0, 112, 0, 26)
+bgModeBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 140)
+bgModeBtn.Text = "BG: Auto (Skip)"
+bgModeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+bgModeBtn.Font = Enum.Font.GothamBold
+bgModeBtn.TextSize = 11
+
+local matchBtn = Instance.new("TextButton")
+matchBtn.Parent = secondFrame
+matchBtn.Position = UDim2.new(0, 128, 0, 338)
+matchBtn.Size = UDim2.new(0, 62, 0, 26)
+matchBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+matchBtn.Text = "Match"
+matchBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+matchBtn.Font = Enum.Font.GothamBold
+matchBtn.TextSize = 12
 
 -- Main UI Inputs
 local textBox = Instance.new("TextBox")
@@ -227,7 +291,7 @@ textBox.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
 textBox.BorderSizePixel = 0
 textBox.Position = UDim2.new(0, 10, 0, 10)
 textBox.Size = UDim2.new(0, 200, 0, 30)
-textBox.PlaceholderText = "Paste Link or JSON..."
+textBox.PlaceholderText = "Paste Link, File, JSON, or Lua..."
 textBox.Text = ""
 textBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 textBox.TextScaled = true
@@ -263,11 +327,42 @@ buildButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 buildButton.Font = Enum.Font.GothamBold
 buildButton.TextSize = 14
 
+-- Frame Navigation Row: < | List | >
+local prevFrameBtn = Instance.new("TextButton")
+prevFrameBtn.Parent = frame
+prevFrameBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+prevFrameBtn.Size = UDim2.new(0, 50, 0, 26)
+prevFrameBtn.Position = UDim2.new(0, 10, 0, 88)
+prevFrameBtn.Text = "<"
+prevFrameBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+prevFrameBtn.Font = Enum.Font.GothamBold
+prevFrameBtn.TextSize = 16
+
+local listFrameBtn = Instance.new("TextButton")
+listFrameBtn.Parent = frame
+listFrameBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 100)
+listFrameBtn.Size = UDim2.new(0, 86, 0, 26)
+listFrameBtn.Position = UDim2.new(0, 67, 0, 88)
+listFrameBtn.Text = "List"
+listFrameBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+listFrameBtn.Font = Enum.Font.GothamBold
+listFrameBtn.TextSize = 14
+
+local nextFrameBtn = Instance.new("TextButton")
+nextFrameBtn.Parent = frame
+nextFrameBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+nextFrameBtn.Size = UDim2.new(0, 50, 0, 26)
+nextFrameBtn.Position = UDim2.new(0, 160, 0, 88)
+nextFrameBtn.Text = ">"
+nextFrameBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+nextFrameBtn.Font = Enum.Font.GothamBold
+nextFrameBtn.TextSize = 16
+
 local destroyButton = Instance.new("TextButton")
 destroyButton.Parent = frame
 destroyButton.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
 destroyButton.Size = UDim2.new(0, 200, 0, 25)
-destroyButton.Position = UDim2.new(0, 10, 0, 90)
+destroyButton.Position = UDim2.new(0, 10, 0, 124)
 destroyButton.Text = "Destroy GUI"
 destroyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 destroyButton.Font = Enum.Font.Gotham
@@ -287,6 +382,7 @@ statusLabel.Font = Enum.Font.Gotham
 -- ============================================================================
 
 local imageContainer = nil 
+local partPool = {} -- Reusable Part pool for fast frame-by-frame spawning
 local previewPart = nil
 local previewSelectionBox = nil
 local activeSelectionBoxes = {} -- Stores the rainbow outlines for filtered blocks
@@ -296,19 +392,35 @@ local filledOutlines = {} -- Tracks which outline Parts are already filled
 local originalTransparencies = {} -- Stores original ghost block transparencies while Build is ON
 
 local isSpawning = false
+local spawnToken = 0
 local isClearing = false
 local isPreviewing = false
 local isPositioning = false 
 local useShadows = false 
 local isPickingColor = false 
 local isCopyingFrom = false
+local isMatchingBG = false
 local isBuilding = false
 local isBatchActive = false
+local isPlayingVideo = false
+local videoPlayThread = nil
+
+local BG_MODES = {
+    { key = "Auto", label = "BG: Auto (Skip)", color = Color3.fromRGB(0, 120, 140) },
+    { key = "SkipBlack", label = "BG: Skip Black", color = Color3.fromRGB(55, 55, 55) },
+    { key = "SkipWhite", label = "BG: Skip White", color = Color3.fromRGB(130, 130, 130) },
+    { key = "KeepAll", label = "BG: Keep All", color = Color3.fromRGB(80, 80, 80) }
+}
+local bgModeIndex = 1
 
 local pickedColor = nil
 local currentRotation = 0 
 local cachedGrid = nil 
-local parsedCache = {} -- Cache for downloaded/parsed inputs
+local parsedCache = {} -- Cache for downloaded/parsed frame sets
+local activeDataset = nil -- Currently active parsed frame set
+local currentFrameIndex = 1
+local totalFrames = 0
+
 local cachedStartPos = nil 
 local ghostPart = nil 
 local positionConnection = nil
@@ -317,9 +429,131 @@ local copyFromConnection = nil
 local copyFromHighlight = nil
 local copiedBlock = nil
 
-local BUILD_RADIUS = 30
+-- Match (BG Block Chain) State
+local matchConnection = nil
+local matchedBaseBlock = nil
+local matchedChain = {} -- Array of { block = Model, frameNum = number }
+local matchedBlockSet = {} -- Set [Model] = true
+local matchedFrameToBlock = {} -- Map [frameNum] = Model
+local matchedVisuals = {} -- Array of Highlight & BillboardGui instances
+local origBGColors = {} -- Map [Model] = { [BasePart] = Color3 } for local preview restore
+
+local BUILD_RADIUS = math.huge -- Unlimited radius (as far as server allows)
 local CELL_SIZE = 8
 local BATCH_SIZE = 20
+local VIDEO_FPS = 10
+local MAX_CACHED_GRIDS = 20
+
+-- ============================================================================
+-- BAD APPLE 64x64 RLE CHARSET & DECODER
+-- ============================================================================
+
+local RLE_CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+_"
+local RLE_DECODE = {}
+for i = 1, #RLE_CHARSET do
+    RLE_DECODE[string.sub(RLE_CHARSET, i, i)] = i - 1
+end
+
+local function isRLEFrameString(str)
+    if type(str) ~= "string" then return false end
+    local len = #str
+    if len == 0 or ((len - 1) % 3 ~= 0) then return false end
+    local bg = string.sub(str, 1, 1)
+    if bg ~= "0" and bg ~= "1" then return false end
+    for i = 2, len do
+        if not RLE_DECODE[string.sub(str, i, i)] then
+            return false
+        end
+    end
+    return true
+end
+
+local function isRLEFrameArray(arr)
+    if type(arr) ~= "table" or #arr == 0 then return false end
+    local hasNonBinaryChars = false
+    local checkCount = math.min(#arr, 25)
+    for i = 1, checkCount do
+        local s = arr[i]
+        if not isRLEFrameString(s) then
+            return false
+        end
+        if #s == 1 or s:find("[^01]") then
+            hasNonBinaryChars = true
+        end
+    end
+    return hasNonBinaryChars
+end
+
+local function decodeRLE64ToGrid(frameData, bgModeKey)
+    local bgChar = string.sub(frameData, 1, 1)
+    local isWhiteBg = (bgChar == "1")
+    local bgColor = isWhiteBg and {255, 255, 255, 255} or {0, 0, 0, 255}
+    local fgColor = isWhiteBg and {0, 0, 0, 255} or {255, 255, 255, 255}
+    local bgColor3 = Color3.fromRGB(bgColor[1], bgColor[2], bgColor[3])
+
+    local includeBg = false
+    local includeFg = true
+
+    if bgModeKey == "Auto" then
+        includeBg = false
+        includeFg = true
+    elseif bgModeKey == "SkipBlack" then
+        includeBg = isWhiteBg
+        includeFg = not isWhiteBg
+    elseif bgModeKey == "SkipWhite" then
+        includeBg = not isWhiteBg
+        includeFg = isWhiteBg
+    else -- KeepAll
+        includeBg = true
+        includeFg = true
+    end
+
+    local grid = {}
+    if includeBg then
+        for y = 0, 63 do
+            local row = {}
+            for x = 0, 63 do
+                row[x] = bgColor
+            end
+            grid[y] = row
+        end
+    end
+
+    local len = #frameData
+    for i = 2, len, 3 do
+        if i + 2 > len then break end
+        local x = RLE_DECODE[string.sub(frameData, i, i)]
+        local y = RLE_DECODE[string.sub(frameData, i + 1, i + 1)]
+        local wMinus1 = RLE_DECODE[string.sub(frameData, i + 2, i + 2)]
+        if x and y and wMinus1 then
+            if includeFg then
+                local row = grid[y]
+                if not row then
+                    row = {}
+                    grid[y] = row
+                end
+                for dx = 0, wMinus1 do
+                    local px = x + dx
+                    if px >= 0 and px < 64 then
+                        row[px] = fgColor
+                    end
+                end
+            elseif includeBg then
+                local row = grid[y]
+                if row then
+                    for dx = 0, wMinus1 do
+                        local px = x + dx
+                        if px >= 0 and px < 64 then
+                            row[px] = nil
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return {grid = grid, minX = 0, maxX = 63, minY = 0, maxY = 63, bgColor = bgColor3}, "Success"
+end
 
 -- ============================================================================
 -- GLOBAL ANIMATION LOOP (Rainbow)
@@ -332,7 +566,6 @@ RunService.RenderStepped:Connect(function()
     if rgbStroke then rgbStroke.Color = rainbowColor end
     if previewSelectionBox then previewSelectionBox.Color3 = rainbowColor end
     
-    -- Animate only active selection boxes (dead boxes are swap-removed)
     for i = 1, #activeSelectionBoxes do
         local box = activeSelectionBoxes[i]
         if box.Parent then
@@ -344,6 +577,58 @@ end)
 -- ============================================================================
 -- HELPER FUNCTIONS
 -- ============================================================================
+
+local function setStatus(text, color)
+    if totalFrames > 0 then
+        statusLabel.Text = "[" .. currentFrameIndex .. "/" .. totalFrames .. "] " .. text
+    else
+        statusLabel.Text = text
+    end
+    if color then
+        statusLabel.TextColor3 = color
+    end
+end
+
+local function stopVideoPlayback()
+    isPlayingVideo = false
+    if videoPlayThread then
+        pcall(task.cancel, videoPlayThread)
+        videoPlayThread = nil
+    end
+    playVideoBtn.Text = "Play"
+    playVideoBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
+end
+
+local function restoreLocalBGColors()
+    for blockModel, partMap in pairs(origBGColors) do
+        if blockModel and blockModel.Parent then
+            for part, origColor in pairs(partMap) do
+                if part and part.Parent then
+                    part.Color = origColor
+                end
+            end
+        end
+    end
+    origBGColors = {}
+end
+
+local function paintBGBlockLocally(bgBlock, targetColor)
+    if not bgBlock or not bgBlock.Parent or not targetColor then return end
+    if not origBGColors[bgBlock] then
+        local map = {}
+        for _, desc in ipairs(bgBlock:GetDescendants()) do
+            if desc:IsA("BasePart") then
+                map[desc] = desc.Color
+            end
+        end
+        origBGColors[bgBlock] = map
+    end
+    for _, desc in ipairs(bgBlock:GetDescendants()) do
+        if desc:IsA("BasePart") then
+            desc.Color = targetColor
+        end
+    end
+end
 
 local function setBuildGhostTransparency(enabled)
     if not imageContainer or not imageContainer.Parent then
@@ -389,7 +674,7 @@ local function stopBuilding(reason)
         unequipAllTools()
     end
     if reason then
-        statusLabel.Text = reason
+        setStatus(reason)
     end
 end
 
@@ -446,9 +731,24 @@ snapInput.FocusLost:Connect(function()
 end)
 
 local function cleanJsonString(rawText)
-    local firstBrace = rawText:find("{")
-    local lastBrace = rawText:match("^.*()%}")
-    if firstBrace and lastBrace then return rawText:sub(firstBrace, lastBrace) end
+    local firstObj = rawText:find("{")
+    local firstArr = rawText:find("%[")
+    local startIdx, closePattern
+
+    if firstObj and (not firstArr or firstObj < firstArr) then
+        startIdx = firstObj
+        closePattern = "^.*()%}"
+    elseif firstArr then
+        startIdx = firstArr
+        closePattern = "^.*()%]"
+    end
+
+    if startIdx and closePattern then
+        local lastIdx = rawText:match(closePattern)
+        if lastIdx and lastIdx >= startIdx then
+            return rawText:sub(startIdx, lastIdx)
+        end
+    end
     return rawText
 end
 
@@ -490,7 +790,10 @@ end
 
 local function clearImage()
     if isClearing then return end
+    stopVideoPlayback()
     stopBuilding()
+    restoreLocalBGColors()
+    spawnToken = spawnToken + 1
     isSpawning = false
     pickedColor = nil
     filledOutlines = {}
@@ -500,40 +803,45 @@ local function clearImage()
     isPreviewing = false
     rotateButton.TextColor3 = Color3.fromRGB(150, 150, 150)
 
-    if not imageContainer then 
-        statusLabel.Text = "Nothing to clear"
+    if not imageContainer and #partPool == 0 then 
+        setStatus("Nothing to clear")
         return 
     end
 
     isClearing = true
-    statusLabel.Text = "Clearing..."
+    setStatus("Clearing...")
     
-    -- Clear selection boxes
     for _, box in ipairs(activeSelectionBoxes) do box:Destroy() end
     activeSelectionBoxes = {}
     boxIndexMap = {}
     outlineBoxMap = {}
     
-    local parts = imageContainer:GetChildren()
-    local total = #parts
-    
+    local total = #partPool
     if total > 500 then
-        for i, part in ipairs(parts) do
-            part:Destroy()
+        for i = 1, total do
+            local part = partPool[i]
+            if part then part:Destroy() end
             if i % 500 == 0 then
-                statusLabel.Text = "Clearing: " .. math.floor((i/total)*100) .. "%"
+                setStatus("Clearing: " .. math.floor((i/total)*100) .. "%")
                 RunService.Heartbeat:Wait()
             end
         end
     else
+        for i = 1, total do
+            local part = partPool[i]
+            if part then part:Destroy() end
+        end
+    end
+    partPool = {}
+
+    if imageContainer then
         imageContainer:ClearAllChildren()
+        imageContainer:Destroy()
+        imageContainer = nil
     end
 
-    imageContainer:Destroy()
-    imageContainer = nil
     isClearing = false
-    statusLabel.Text = "Cleared!"
-    statusLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    setStatus("Cleared!", Color3.fromRGB(255, 255, 255))
     
     pickColorBtn.Text = "Pick Color"
     pickColorBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
@@ -542,59 +850,347 @@ local function clearImage()
     rgbLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
 end
 
-local function parseToGrid(rawInput)
-    local cacheKey = (rawInput or ""):match("^%s*(.-)%s*$")
-    if cacheKey == "" then
-        return nil, "Empty Input"
-    end
+-- ============================================================================
+-- MULTI-FRAME PARSING & CACHE (JSON + LUA TABLES + BAD APPLE RLE64)
+-- ============================================================================
 
-    -- Return cached grid immediately without re-downloading or re-decoding
-    if parsedCache[cacheKey] then
-        return parsedCache[cacheKey], "Cached"
+local function tryExtractRLEFramesFromText(rawText)
+    local sample = {}
+    local idx = 0
+    for str in string.gmatch(rawText, '"([^"]+)"') do
+        idx = idx + 1
+        sample[idx] = str
+        if idx >= 15 then break end
     end
-
-    local finalJson = cacheKey
-    local foundUrl = cacheKey:match("https?://[%w-_%.%?%.:/%+=&]+")
-    
-    if foundUrl then
-        if parsedCache[foundUrl] then
-            parsedCache[cacheKey] = parsedCache[foundUrl]
-            return parsedCache[foundUrl], "Cached"
+    if idx == 0 then
+        for str in string.gmatch(rawText, "'([^']+)'") do
+            idx = idx + 1
+            sample[idx] = str
+            if idx >= 15 then break end
         end
-        statusLabel.Text = "Downloading..."
-        local success, response = pcall(function() return game:HttpGet(foundUrl) end)
-        if success then 
-            if response:find("404: Not Found") then return nil, "Error: 404" end
-            finalJson = response 
-        else return nil, "Download Failed" end
+    end
+    if idx == 0 or not isRLEFrameArray(sample) then
+        return nil
     end
 
-    local cleanedJson = cleanJsonString(finalJson)
-    local success, data = pcall(function() return HttpService:JSONDecode(cleanedJson) end)
-    if not success or not data then return nil, "Invalid JSON" end
+    local frames = {}
+    for str in string.gmatch(rawText, '"([^"]+)"') do
+        if isRLEFrameString(str) then
+            table.insert(frames, { rle64 = str })
+        end
+    end
+    if #frames == 0 then
+        for str in string.gmatch(rawText, "'([^']+)'") do
+            if isRLEFrameString(str) then
+                table.insert(frames, { rle64 = str })
+            end
+        end
+    end
+    if #frames > 0 then
+        return frames
+    end
+    return nil
+end
+
+local function tryParseLuaData(rawText)
+    if type(loadstring) ~= "function" then return nil end
+
+    local fn = loadstring(rawText)
+    if not fn then
+        fn = loadstring("return " .. rawText)
+    end
+    if not fn then return nil end
+
+    local env = setmetatable({}, { __index = (type(getfenv) == "function" and getfenv(0)) or _G })
+    if type(setfenv) == "function" then
+        setfenv(fn, env)
+    end
+
+    local ok, res = pcall(fn)
+    if not ok then return nil end
+    if res ~= nil then return res end
+
+    for _, v in pairs(env) do
+        if type(v) == "table" then
+            return v
+        end
+    end
+    return nil
+end
+
+local function wrapRLEListIfNeeded(list)
+    if isRLEFrameArray(list) then
+        local wrapped = {}
+        for i = 1, #list do
+            wrapped[i] = { rle64 = list[i] }
+        end
+        return wrapped
+    end
+    return nil
+end
+
+local function extractRawFrames(data)
+    if type(data) ~= "table" then return nil end
+
+    if type(data.frames) == "table" and #data.frames > 0 then
+        return wrapRLEListIfNeeded(data.frames) or data.frames
+    elseif type(data.images) == "table" and #data.images > 0 then
+        return wrapRLEListIfNeeded(data.images) or data.images
+    end
+
+    if data.parts or data.pixels or data.rle64 then
+        return { data }
+    end
+
+    if #data > 0 then
+        local rleWrapped = wrapRLEListIfNeeded(data)
+        if rleWrapped then
+            return rleWrapped
+        end
+
+        local first = data[1]
+        if type(first) == "string" then
+            if isRLEFrameString(first) then
+                return { { rle64 = first } }
+            elseif first:find("\n") then
+                return data
+            else
+                return { data }
+            end
+        elseif type(first) == "table" then
+            if first.parts or first.pixels or first.frames or first.rle64 then
+                return data
+            end
+
+            if first.px ~= nil or first.pos ~= nil or first.r ~= nil then
+                return { data }
+            end
+
+            local second = first[1]
+            if type(second) == "table" then
+                local third = second[1]
+                if type(third) == "table" or type(third) == "string" or type(third) == "boolean" or typeof(third) == "Color3" then
+                    return data
+                elseif type(third) == "number" then
+                    if #second > 4 then
+                        return data
+                    else
+                        return { data }
+                    end
+                end
+            elseif type(second) == "string" or type(second) == "number" or type(second) == "boolean" or typeof(second) == "Color3" then
+                if type(second) == "string" then
+                    return data
+                end
+                return { data }
+            end
+        end
+    end
+
+    return nil
+end
+
+local function parseHexColor(hexStr)
+    local h = hexStr:gsub("#", "")
+    if #h == 6 then
+        local r = tonumber(h:sub(1, 2), 16)
+        local g = tonumber(h:sub(3, 4), 16)
+        local b = tonumber(h:sub(5, 6), 16)
+        if r and g and b then
+            return r, g, b, 255
+        end
+    elseif #h == 8 then
+        local r = tonumber(h:sub(1, 2), 16)
+        local g = tonumber(h:sub(3, 4), 16)
+        local b = tonumber(h:sub(5, 6), 16)
+        local a = tonumber(h:sub(7, 8), 16)
+        if r and g and b and a then
+            return r, g, b, a
+        end
+    end
+    return nil
+end
+
+local function applyBackgroundFilterToGrid(grid, minX, maxX, minY, maxY, bgModeKey)
+    if bgModeKey == "KeepAll" or minX == math.huge then
+        return nil
+    end
+
+    local skipColor = nil
+    local detectedBgColor3 = nil
+
+    if bgModeKey == "Auto" then
+        local counts = {}
+        local colorLookup = {}
+        local borderTotal = 0
+
+        local function samplePixel(px)
+            if not px then return end
+            borderTotal = borderTotal + 1
+            local key = math.floor(px[1] / 8) .. "_" .. math.floor(px[2] / 8) .. "_" .. math.floor(px[3] / 8)
+            counts[key] = (counts[key] or 0) + 1
+            if not colorLookup[key] then
+                colorLookup[key] = px
+            end
+        end
+
+        for x = minX, maxX do
+            if grid[minY] then samplePixel(grid[minY][x]) end
+            if maxY ~= minY and grid[maxY] then samplePixel(grid[maxY][x]) end
+        end
+        for y = minY + 1, maxY - 1 do
+            if grid[y] then
+                samplePixel(grid[y][minX])
+                if maxX ~= minX then samplePixel(grid[y][maxX]) end
+            end
+        end
+
+        if borderTotal > 0 then
+            local bestKey, bestCount = nil, 0
+            for k, c in pairs(counts) do
+                if c > bestCount then
+                    bestCount = c
+                    bestKey = k
+                end
+            end
+            if bestKey and (bestCount / borderTotal) >= 0.70 then
+                skipColor = colorLookup[bestKey]
+                detectedBgColor3 = Color3.fromRGB(skipColor[1], skipColor[2], skipColor[3])
+            end
+        end
+    end
+
+    for y = minY, maxY do
+        local row = grid[y]
+        if row then
+            for x = minX, maxX do
+                local px = row[x]
+                if px then
+                    if bgModeKey == "SkipBlack" then
+                        if px[1] <= 15 and px[2] <= 15 and px[3] <= 15 then
+                            row[x] = nil
+                        end
+                    elseif bgModeKey == "SkipWhite" then
+                        if px[1] >= 240 and px[2] >= 240 and px[3] >= 240 then
+                            row[x] = nil
+                        end
+                    elseif skipColor then
+                        if areRawColorsSimilar(px, skipColor, 12) then
+                            row[x] = nil
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return detectedBgColor3
+end
+
+local function convertRawFrameToGrid(rawFrame)
+    local bgModeKey = BG_MODES[bgModeIndex].key
+
+    if type(rawFrame) == "table" and type(rawFrame.rle64) == "string" then
+        return decodeRLE64ToGrid(rawFrame.rle64, bgModeKey)
+    elseif type(rawFrame) == "string" and isRLEFrameString(rawFrame) then
+        return decodeRLE64ToGrid(rawFrame, bgModeKey)
+    end
 
     local grid = {}
     local minX, maxX, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
 
     local function addPixel(x, y, r, g, b, a)
         if not grid[y] then grid[y] = {} end
-        grid[y][x] = {r, g, b, a}
+        grid[y][x] = {r, g, b, a or 255}
         if x < minX then minX = x end
         if x > maxX then maxX = x end
         if y < minY then minY = y end
         if y > maxY then maxY = y end
     end
 
-    if data.parts then
-        for _, p in ipairs(data.parts) do
-            local x = p.px or (p.pos and p.pos.x) or 0
-            local y = p.py or (p.pos and p.pos.z) or 0
-            addPixel(x, y, p.r, p.g, p.b, p.a)
+    local function parseCell(x, y, cell)
+        local t = type(cell)
+        if t == "table" then
+            local r = cell[1] or cell.r or 0
+            local g = cell[2] or cell.g or 0
+            local b = cell[3] or cell.b or 0
+            local a = cell[4] or cell.a or 255
+            addPixel(x, y, r, g, b, a)
+        elseif t == "number" then
+            if cell <= 0 then
+                addPixel(x, y, 0, 0, 0, 255)
+            elseif cell <= 1 then
+                addPixel(x, y, 255, 255, 255, 255)
+            else
+                local v = math.clamp(math.round(cell), 0, 255)
+                addPixel(x, y, v, v, v, 255)
+            end
+        elseif t == "boolean" then
+            if cell then
+                addPixel(x, y, 255, 255, 255, 255)
+            else
+                addPixel(x, y, 0, 0, 0, 255)
+            end
+        elseif typeof(cell) == "Color3" then
+            addPixel(x, y, math.round(cell.R * 255), math.round(cell.G * 255), math.round(cell.B * 255), 255)
+        elseif t == "string" then
+            local r, g, b, a = parseHexColor(cell)
+            if r then
+                addPixel(x, y, r, g, b, a)
+            elseif cell == "1" or cell == "#" or cell == "@" then
+                addPixel(x, y, 255, 255, 255, 255)
+            else
+                addPixel(x, y, 0, 0, 0, 255)
+            end
         end
-    elseif data.pixels then
-        for y, row in ipairs(data.pixels) do
-            for x, rgba in ipairs(row) do
-                addPixel(x-1, y-1, rgba[1], rgba[2], rgba[3], rgba[4])
+    end
+
+    if type(rawFrame) == "string" then
+        local y = 0
+        for line in rawFrame:gmatch("[^\r\n]+") do
+            for x = 1, #line do
+                local ch = line:sub(x, x)
+                if ch == "1" or ch == "#" or ch == "@" then
+                    addPixel(x - 1, y, 255, 255, 255, 255)
+                else
+                    addPixel(x - 1, y, 0, 0, 0, 255)
+                end
+            end
+            y = y + 1
+        end
+    elseif type(rawFrame) == "table" then
+        local partsList = rawFrame.parts
+        if not partsList and #rawFrame > 0 and type(rawFrame[1]) == "table" and (rawFrame[1].px ~= nil or rawFrame[1].pos ~= nil or rawFrame[1].r ~= nil) then
+            partsList = rawFrame
+        end
+
+        if partsList then
+            for _, p in ipairs(partsList) do
+                local x = p.px or (p.pos and p.pos.x) or p.x or 0
+                local y = p.py or (p.pos and p.pos.z) or p.y or 0
+                addPixel(x, y, p.r or 0, p.g or 0, p.b or 0, p.a or 255)
+            end
+        else
+            local rows = rawFrame.pixels or rawFrame
+            if type(rows) == "string" then
+                return convertRawFrameToGrid(rows)
+            elseif type(rows) == "table" then
+                for y, row in ipairs(rows) do
+                    if type(row) == "string" then
+                        for x = 1, #row do
+                            local ch = row:sub(x, x)
+                            if ch == "1" or ch == "#" or ch == "@" then
+                                addPixel(x - 1, y - 1, 255, 255, 255, 255)
+                            else
+                                addPixel(x - 1, y - 1, 0, 0, 0, 255)
+                            end
+                        end
+                    elseif type(row) == "table" then
+                        for x, cell in ipairs(row) do
+                            parseCell(x - 1, y - 1, cell)
+                        end
+                    end
+                end
             end
         end
     end
@@ -603,13 +1199,188 @@ local function parseToGrid(rawInput)
         return nil, "No Pixels Found"
     end
 
-    local result = {grid = grid, minX = minX, maxX = maxX, minY = minY, maxY = maxY}
-    parsedCache[cacheKey] = result
-    if foundUrl then
-        parsedCache[foundUrl] = result
+    local detectedBg = applyBackgroundFilterToGrid(grid, minX, maxX, minY, maxY, bgModeKey)
+    return {grid = grid, minX = minX, maxX = maxX, minY = minY, maxY = maxY, bgColor = detectedBg}, "Success"
+end
+
+local function getGridForFrame(dataset, frameIdx)
+    if not dataset or not dataset.rawFrames[frameIdx] then
+        return nil, "Invalid Frame"
+    end
+    if dataset.grids[frameIdx] then
+        return dataset.grids[frameIdx], "Cached"
+    end
+    local gridData, msg = convertRawFrameToGrid(dataset.rawFrames[frameIdx])
+    if gridData then
+        dataset.grids[frameIdx] = gridData
+        table.insert(dataset.gridOrder, frameIdx)
+        if #dataset.gridOrder > MAX_CACHED_GRIDS then
+            local oldest = table.remove(dataset.gridOrder, 1)
+            if oldest ~= frameIdx then
+                dataset.grids[oldest] = nil
+            end
+        end
+    end
+    return gridData, msg
+end
+
+local function loadDatasetFromInput(rawInput)
+    local cacheKey = (rawInput or ""):match("^%s*(.-)%s*$")
+    if cacheKey == "" then
+        return nil, "Empty Input"
     end
 
-    return result, "Success"
+    if parsedCache[cacheKey] then
+        return parsedCache[cacheKey], "Cached"
+    end
+
+    local finalContent = cacheKey
+    local foundUrl = cacheKey:match("https?://[%w-_%.%?%.:/%+=&]+")
+
+    if foundUrl then
+        if parsedCache[foundUrl] then
+            parsedCache[cacheKey] = parsedCache[foundUrl]
+            return parsedCache[foundUrl], "Cached"
+        end
+        statusLabel.Text = "Downloading..."
+        local success, response = pcall(function() return game:HttpGet(foundUrl) end)
+        if success then
+            if response:find("404: Not Found") then return nil, "Error: 404" end
+            finalContent = response
+        else
+            return nil, "Download Failed"
+        end
+    elseif type(readfile) == "function" and #cacheKey < 260 and not cacheKey:find("[\r\n%{%[]") then
+        local ok, fileContent = pcall(readfile, cacheKey)
+        if ok and type(fileContent) == "string" and #fileContent > 0 then
+            finalContent = fileContent
+        end
+    end
+
+    local rawFrames = nil
+    local cleanedJson = cleanJsonString(finalContent)
+    local jsonOk, jsonRes = pcall(function() return HttpService:JSONDecode(cleanedJson) end)
+    if jsonOk and type(jsonRes) == "table" then
+        rawFrames = extractRawFrames(jsonRes)
+    end
+
+    if not rawFrames then
+        statusLabel.Text = "Parsing frames..."
+        rawFrames = tryExtractRLEFramesFromText(finalContent)
+    end
+
+    if not rawFrames then
+        statusLabel.Text = "Parsing Lua..."
+        local luaData = tryParseLuaData(finalContent)
+        if luaData then
+            rawFrames = extractRawFrames(luaData)
+        end
+    end
+
+    if not rawFrames or #rawFrames == 0 then
+        return nil, "Invalid JSON/Lua"
+    end
+
+    local dataset = {
+        rawFrames = rawFrames,
+        grids = {},
+        gridOrder = {},
+        total = #rawFrames
+    }
+
+    parsedCache[cacheKey] = dataset
+    if foundUrl then
+        parsedCache[foundUrl] = dataset
+    end
+
+    return dataset, "Success"
+end
+
+-- ============================================================================
+-- FRAME LIST VIRTUALIZED SCROLL & NAVIGATION
+-- ============================================================================
+
+local ROW_HEIGHT = 28
+local POOL_SIZE = 12
+local poolButtons = {}
+local poolFrameMap = {}
+
+local jumpToFrame -- forward declaration
+
+local function refreshListRows()
+    local count = totalFrames
+    listTitle.Text = "  FRAMES (" .. count .. ")"
+    listScroll.CanvasSize = UDim2.new(0, 0, 0, count * ROW_HEIGHT)
+
+    local maxScrollY = math.max(0, (count * ROW_HEIGHT) - listScroll.AbsoluteSize.Y)
+    if listScroll.CanvasPosition.Y > maxScrollY then
+        listScroll.CanvasPosition = Vector2.new(0, maxScrollY)
+    end
+
+    local firstIdx = math.max(1, math.floor(listScroll.CanvasPosition.Y / ROW_HEIGHT) + 1)
+    for slot = 1, POOL_SIZE do
+        local btn = poolButtons[slot]
+        local fIdx = firstIdx + slot - 1
+        if fIdx <= count then
+            poolFrameMap[slot] = fIdx
+            btn.Visible = true
+            btn.Position = UDim2.new(0, 4, 0, (fIdx - 1) * ROW_HEIGHT + 2)
+            btn.Text = "Frame " .. fIdx .. " / " .. count
+            if fIdx == currentFrameIndex then
+                btn.BackgroundColor3 = Color3.fromRGB(0, 140, 0)
+                btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            else
+                btn.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
+                btn.TextColor3 = Color3.fromRGB(220, 220, 220)
+            end
+        else
+            poolFrameMap[slot] = nil
+            btn.Visible = false
+        end
+    end
+end
+
+for slot = 1, POOL_SIZE do
+    local rowBtn = Instance.new("TextButton")
+    rowBtn.Parent = listScroll
+    rowBtn.Size = UDim2.new(1, -14, 0, ROW_HEIGHT - 4)
+    rowBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
+    rowBtn.BorderSizePixel = 0
+    rowBtn.Font = Enum.Font.Gotham
+    rowBtn.TextSize = 13
+    rowBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+    rowBtn.Visible = false
+    poolButtons[slot] = rowBtn
+
+    rowBtn.MouseButton1Click:Connect(function()
+        local fIdx = poolFrameMap[slot]
+        if fIdx and jumpToFrame then
+            stopVideoPlayback()
+            jumpToFrame(fIdx)
+        end
+    end)
+end
+
+listScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(refreshListRows)
+listScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshListRows)
+
+local function ensureActiveDataset()
+    local hasInput = not textBox.Text:match("^%s*$")
+    if hasInput or not activeDataset then
+        local dataset, msg = loadDatasetFromInput(textBox.Text)
+        if not dataset then
+            return nil, msg
+        end
+        if activeDataset ~= dataset then
+            activeDataset = dataset
+            totalFrames = dataset.total
+            currentFrameIndex = math.clamp(currentFrameIndex, 1, totalFrames)
+            if currentFrameIndex < 1 then currentFrameIndex = 1 end
+            refreshListRows()
+        end
+        return dataset, msg
+    end
+    return activeDataset, "Cached"
 end
 
 -- ============================================================================
@@ -631,6 +1402,19 @@ local function getOwnedBlocksFolder()
     return nil
 end
 
+local function getWorldSize(blockModel)
+    local cf = blockModel.PrimaryPart.CFrame
+    local sz = blockModel.PrimaryPart.Size
+    local r = cf.RightVector
+    local u = cf.UpVector
+    local l = cf.LookVector
+
+    local wx = math.abs(r.X) * sz.X + math.abs(u.X) * sz.Y + math.abs(l.X) * sz.Z
+    local wy = math.abs(r.Y) * sz.X + math.abs(u.Y) * sz.Y + math.abs(l.Y) * sz.Z
+    local wz = math.abs(r.Z) * sz.X + math.abs(u.Z) * sz.Y + math.abs(l.Z) * sz.Z
+    return wx, wy, wz
+end
+
 local function removeEntryFromSpatialGrid(entry)
     if not entry or not entry.cells then return end
     for _, cell in ipairs(entry.cells) do
@@ -647,16 +1431,10 @@ end
 
 local function addBlockToSpatialGrid(spatialGrid, blockModel, targetY, targetHalfY, isUnfinished)
     if not blockModel or not blockModel:IsA("Model") or not blockModel.PrimaryPart then return nil end
+    if matchedBlockSet[blockModel] then return nil end -- Ignore BG blocks when scanning for occupied outlines
 
     local cf = blockModel.PrimaryPart.CFrame
-    local sz = blockModel.PrimaryPart.Size
-    local r = cf.RightVector
-    local u = cf.UpVector
-    local l = cf.LookVector
-
-    local worldSizeX = math.abs(r.X) * sz.X + math.abs(u.X) * sz.Y + math.abs(l.X) * sz.Z
-    local worldSizeY = math.abs(r.Y) * sz.X + math.abs(u.Y) * sz.Y + math.abs(l.Y) * sz.Z
-    local worldSizeZ = math.abs(r.Z) * sz.X + math.abs(u.Z) * sz.Y + math.abs(l.Z) * sz.Z
+    local worldSizeX, worldSizeY, worldSizeZ = getWorldSize(blockModel)
 
     local halfX = worldSizeX / 2
     local halfY = worldSizeY / 2
@@ -796,6 +1574,166 @@ local function isOutlineClippedInSpatialGrid(spatialGrid, outlinePart)
 end
 
 -- ============================================================================
+-- MATCH (BG BLOCK STACK HIGHLIGHT, CAMERA-SCALING BILLBOARD, UNDO)
+-- ============================================================================
+
+local function clearMatchedChain()
+    restoreLocalBGColors()
+    for _, inst in ipairs(matchedVisuals) do
+        if inst and inst.Parent then
+            inst:Destroy()
+        end
+    end
+    matchedVisuals = {}
+    matchedChain = {}
+    matchedBlockSet = {}
+    matchedFrameToBlock = {}
+    matchedBaseBlock = nil
+end
+
+local function addMatchedBlockVisual(blockModel, frameNum, isBase)
+    local hl = Instance.new("Highlight")
+    hl.Name = "MatchBGHighlight"
+    hl.Adornee = blockModel
+    hl.FillColor = isBase and Color3.fromRGB(255, 170, 0) or Color3.fromRGB(255, 220, 80)
+    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+    hl.FillTransparency = 0.65
+    hl.OutlineTransparency = 0
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Parent = blockModel
+    table.insert(matchedVisuals, hl)
+
+    local wx, _, wz = getWorldSize(blockModel)
+    local bbStuds = math.clamp(math.min(wx, wz) * 0.4, 3, 24)
+
+    -- Scale-based BillboardGui grows/shrinks dynamically with camera distance
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "MatchFrameBillboard"
+    bb.Adornee = blockModel.PrimaryPart
+    bb.AlwaysOnTop = true
+    bb.StudsOffsetWorldSpace = Vector3.new(0, 0, 0)
+    bb.Size = UDim2.new(bbStuds, 0, bbStuds * 0.5, 0)
+    bb.MaxDistance = 0
+    bb.Parent = blockModel
+    table.insert(matchedVisuals, bb)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Parent = bb
+    lbl.Size = UDim2.fromScale(1, 1)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = tostring(frameNum)
+    lbl.TextColor3 = Color3.fromRGB(255, 230, 50)
+    lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    lbl.TextStrokeTransparency = 0
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextScaled = true
+end
+
+local function buildMatchedChainFromBlock(baseBlock, playerFolder)
+    clearMatchedChain()
+    if not baseBlock or not baseBlock.Parent or not baseBlock.PrimaryPart then return end
+
+    -- Try ensuring dataset is loaded if textBox has input so totalFrames is known
+    if not activeDataset and not textBox.Text:match("^%s*$") then
+        ensureActiveDataset()
+    end
+
+    local startFrame = math.max(1, currentFrameIndex)
+    matchedBaseBlock = baseBlock
+
+    local allChildren = playerFolder:GetChildren()
+    local curBlock = baseBlock
+    local offset = 0
+
+    while curBlock do
+        local frameNum = startFrame + offset
+        if totalFrames > 0 and frameNum > totalFrames then
+            break
+        end
+
+        table.insert(matchedChain, { block = curBlock, frameNum = frameNum })
+        matchedBlockSet[curBlock] = true
+        matchedFrameToBlock[frameNum] = curBlock
+        addMatchedBlockVisual(curBlock, frameNum, offset == 0)
+
+        -- Search upward along +Y for the lowest block with matching dimensions & X/Z center
+        local curPos = curBlock.PrimaryPart.Position
+        local curWX, curWY, curWZ = getWorldSize(curBlock)
+
+        local nextBlock = nil
+        local bestY = math.huge
+
+        for _, cand in ipairs(allChildren) do
+            if cand ~= curBlock and not matchedBlockSet[cand] and cand:IsA("Model") and cand.PrimaryPart then
+                local candPos = cand.PrimaryPart.Position
+                if candPos.Y > curPos.Y + 0.05 and candPos.Y < bestY then
+                    if math.abs(candPos.X - curPos.X) <= 0.15 and math.abs(candPos.Z - curPos.Z) <= 0.15 then
+                        local candWX, candWY, candWZ = getWorldSize(cand)
+                        if math.abs(candWX - curWX) <= 0.15 and math.abs(candWY - curWY) <= 0.15 and math.abs(candWZ - curWZ) <= 0.15 then
+                            bestY = candPos.Y
+                            nextBlock = cand
+                        end
+                    end
+                end
+            end
+        end
+
+        curBlock = nextBlock
+        offset = offset + 1
+    end
+
+    setStatus("Matched " .. #matchedChain .. " BG block(s) (from #" .. startFrame .. ")", Color3.fromRGB(255, 210, 60))
+end
+
+local function matchOwnedBGBlockAtCursor()
+    local playerFolder = getOwnedBlocksFolder()
+    if not playerFolder then
+        setStatus("No owned blocks found!", Color3.fromRGB(255, 100, 100))
+        return
+    end
+
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+
+    local mouseLocation = UserInputService:GetMouseLocation()
+    local unitRay = camera:ViewportPointToRay(mouseLocation.X, mouseLocation.Y)
+
+    local excludeList = {}
+    if player.Character then table.insert(excludeList, player.Character) end
+    if ghostPart then table.insert(excludeList, ghostPart) end
+    if previewPart then table.insert(excludeList, previewPart) end
+    if imageContainer then table.insert(excludeList, imageContainer) end
+
+    local params = RaycastParams.new()
+    params.FilterDescendantsInstances = excludeList
+    params.FilterType = Enum.RaycastFilterType.Exclude
+
+    local result = workspace:Raycast(unitRay.Origin, unitRay.Direction * 500, params)
+    if not result or not result.Instance then return end
+
+    if not result.Instance:IsDescendantOf(playerFolder) then
+        setStatus("Not your block!", Color3.fromRGB(255, 100, 100))
+        return
+    end
+
+    local blockModel = result.Instance
+    while blockModel and blockModel.Parent ~= playerFolder do
+        blockModel = blockModel.Parent
+    end
+
+    if blockModel and blockModel:IsA("Model") and blockModel.PrimaryPart then
+        -- Double tapping an already highlighted BG block undoes the highlight
+        if matchedBlockSet[blockModel] then
+            clearMatchedChain()
+            setStatus("Match highlight cleared!", Color3.fromRGB(255, 255, 255))
+            return
+        end
+
+        buildMatchedChainFromBlock(blockModel, playerFolder)
+    end
+end
+
+-- ============================================================================
 -- FILTER LOGIC (MANUAL PICKER WITH TOLERANCE & RAINBOW GLOW)
 -- ============================================================================
 
@@ -809,13 +1747,11 @@ local function applyFilter(targetColor)
     local tolerance = getTolerance()
     pickedColor = targetColor
     
-    -- Clear old selection boxes
     for _, box in ipairs(activeSelectionBoxes) do box:Destroy() end
     activeSelectionBoxes = {}
     boxIndexMap = {}
     outlineBoxMap = {}
     
-    -- Update UI
     if targetColor then
         pickColorBtn.Text = "Active"
         pickColorBtn.BackgroundColor3 = targetColor
@@ -841,12 +1777,11 @@ local function applyFilter(targetColor)
                 if areColor3sSimilar(part.Color, targetColor, tolerance) then
                     part.Transparency = 0
                     
-                    -- Only show outline if not already filled
                     if not filledOutlines[part] then
                         local box = Instance.new("SelectionBox")
                         box.Adornee = part
                         box.Parent = part
-                        box.LineThickness = 0.05 -- Thin outline
+                        box.LineThickness = 0.05
                         box.Transparency = 0
                         table.insert(activeSelectionBoxes, box)
                         boxIndexMap[box] = #activeSelectionBoxes
@@ -864,7 +1799,7 @@ end
 
 pickColorBtn.MouseButton1Click:Connect(function()
     if not imageContainer then 
-        statusLabel.Text = "Spawn image first!"
+        setStatus("Spawn image first!")
         return 
     end
     
@@ -915,8 +1850,7 @@ end)
 local function highlightOwnedBlockAtCursor()
     local playerFolder = getOwnedBlocksFolder()
     if not playerFolder then
-        statusLabel.Text = "No owned blocks found!"
-        statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+        setStatus("No owned blocks found!", Color3.fromRGB(255, 100, 100))
         return
     end
 
@@ -940,8 +1874,7 @@ local function highlightOwnedBlockAtCursor()
     if not result or not result.Instance then return end
 
     if not result.Instance:IsDescendantOf(playerFolder) then
-        statusLabel.Text = "Not your block!"
-        statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+        setStatus("Not your block!", Color3.fromRGB(255, 100, 100))
         return
     end
 
@@ -951,7 +1884,6 @@ local function highlightOwnedBlockAtCursor()
     end
 
     if blockModel and blockModel:IsA("Model") and blockModel.PrimaryPart then
-        -- Remove previous highlight before creating a new one
         if copyFromHighlight then
             copyFromHighlight:Destroy()
             copyFromHighlight = nil
@@ -969,8 +1901,27 @@ local function highlightOwnedBlockAtCursor()
         copyFromHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
         copyFromHighlight.Parent = blockModel
 
-        statusLabel.Text = "Highlighted: " .. blockModel.Name
-        statusLabel.TextColor3 = Color3.fromRGB(0, 255, 255)
+        setStatus("Highlighted: " .. blockModel.Name, Color3.fromRGB(0, 255, 255))
+    end
+end
+
+local function disableMatchMode()
+    isMatchingBG = false
+    matchBtn.Text = (#matchedChain > 0) and "Match*" or "Match"
+    matchBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    if matchConnection then
+        matchConnection:Disconnect()
+        matchConnection = nil
+    end
+end
+
+local function disableCopyFromMode()
+    isCopyingFrom = false
+    copyFromBtn.Text = copiedBlock and "Copy From: OFF (Locked)" or "Copy From: OFF"
+    copyFromBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 100)
+    if copyFromConnection then
+        copyFromConnection:Disconnect()
+        copyFromConnection = nil
     end
 end
 
@@ -978,6 +1929,7 @@ copyFromBtn.MouseButton1Click:Connect(function()
     isCopyingFrom = not isCopyingFrom
 
     if isCopyingFrom then
+        if isMatchingBG then disableMatchMode() end
         copyFromBtn.Text = "Double Tap Block"
         copyFromBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 0)
 
@@ -993,17 +1945,244 @@ copyFromBtn.MouseButton1Click:Connect(function()
             end
         end)
     else
-        copyFromBtn.Text = copiedBlock and "Copy From: OFF (Locked)" or "Copy From: OFF"
-        copyFromBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 100)
-        if copyFromConnection then
-            copyFromConnection:Disconnect()
-            copyFromConnection = nil
-        end
+        disableCopyFromMode()
+    end
+end)
+
+matchBtn.MouseButton1Click:Connect(function()
+    if BG_MODES[bgModeIndex].key ~= "Auto" then
+        setStatus("Match requires BG: Auto!", Color3.fromRGB(255, 100, 100))
+        return
+    end
+
+    isMatchingBG = not isMatchingBG
+
+    if isMatchingBG then
+        if isCopyingFrom then disableCopyFromMode() end
+        matchBtn.Text = "Tap BG"
+        matchBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 0)
+
+        local lastTapTime = 0
+        matchConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+            if gameProcessed then return end
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                local currTime = tick()
+                if (currTime - lastTapTime) < 0.3 then
+                    matchOwnedBGBlockAtCursor()
+                end
+                lastTapTime = currTime
+            end
+        end)
+    else
+        disableMatchMode()
     end
 end)
 
 -- ============================================================================
--- BUILD LOGIC (BATCHED PHASES: 20 PER BATCH, CLOSEST FIRST + UNFINISHED REPAIR)
+-- SPAWN HELPER (WITH Y OFFSET & LOCAL BG PAINTING)
+-- ============================================================================
+
+local function getPooledPart(index)
+    local part = partPool[index]
+    if not part then
+        part = Instance.new("Part")
+        part.Anchored = true
+        part.CanCollide = false
+        part.TopSurface = Enum.SurfaceType.Smooth
+        part.BottomSurface = Enum.SurfaceType.Smooth
+        part.Material = Enum.Material.Plastic
+        partPool[index] = part
+    end
+    return part
+end
+
+local function spawnImage(fastMode, yOffset)
+    if isClearing then return end
+    if not fastMode and isBuilding then
+        stopBuilding()
+    end
+    pickedColor = nil
+    filledOutlines = {}
+    originalTransparencies = {}
+    local extraY = yOffset or 0
+    
+    local dataset, msg = ensureActiveDataset()
+    if not dataset then
+        statusLabel.Text = msg
+        statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+        return
+    end
+
+    local data, frameMsg = getGridForFrame(dataset, currentFrameIndex)
+    if not data then
+        setStatus(frameMsg or "Frame Error", Color3.fromRGB(255, 0, 0))
+        return
+    end
+    cachedGrid = data
+
+    spawnToken = spawnToken + 1
+    local myToken = spawnToken
+
+    for _, box in ipairs(activeSelectionBoxes) do box:Destroy() end
+    activeSelectionBoxes = {}
+    boxIndexMap = {}
+    outlineBoxMap = {}
+
+    if not imageContainer or not imageContainer.Parent then
+        imageContainer = Instance.new("Folder")
+        imageContainer.Name = "BABFT_Image"
+        imageContainer.Parent = game.Workspace
+    end
+    
+    isSpawning = true
+    if not fastMode then
+        setStatus("Meshing...", Color3.fromRGB(255, 255, 0))
+        task.wait()
+        if not isSpawning or spawnToken ~= myToken then return end
+    end
+
+    -- Locally paint matching BG block during Spawn / Play if Match is active
+    local targetBGBlock = matchedFrameToBlock[currentFrameIndex] or matchedBaseBlock
+    if targetBGBlock and targetBGBlock.Parent and cachedGrid.bgColor then
+        paintBGBlockLocally(targetBGBlock, cachedGrid.bgColor)
+    end
+
+    local blockSize, _ = getSettings()
+    local tolerance = getTolerance()
+    local snap = getSnap()
+    
+    local startPos = cachedStartPos
+    if not startPos then
+        local char = player.Character
+        if char and char:FindFirstChild("HumanoidRootPart") then
+            startPos = char.HumanoidRootPart.Position - Vector3.new(0,3,0)
+        else
+            setStatus("No Position Set!")
+            isSpawning = false
+            return
+        end
+    end
+
+    local grid = cachedGrid.grid
+    local minX, maxX, minY, maxY = cachedGrid.minX, cachedGrid.maxX, cachedGrid.minY, cachedGrid.maxY
+    local visited = {}
+    local partsCount = 0
+
+    for y = minY, maxY do
+        for x = minX, maxX do
+            if not isSpawning or spawnToken ~= myToken then return end
+            
+            if grid[y] and grid[y][x] and not (visited[y] and visited[y][x]) then
+                local rawColor = grid[y][x]
+                
+                local r = snapValue(rawColor[1], snap)
+                local g = snapValue(rawColor[2], snap)
+                local b = snapValue(rawColor[3], snap)
+                local a = rawColor[4]
+                
+                local color = {r, g, b, a}
+                local finalColor = Color3.fromRGB(r, g, b)
+                
+                local width, height = 1, 1
+                
+                while (x + width <= maxX) and grid[y][x+width] and not (visited[y] and visited[y][x+width]) do
+                    local nextRaw = grid[y][x+width]
+                    local nextColor = {
+                        snapValue(nextRaw[1], snap),
+                        snapValue(nextRaw[2], snap),
+                        snapValue(nextRaw[3], snap),
+                        nextRaw[4]
+                    }
+                    
+                    if areRawColorsSimilar(color, nextColor, tolerance) then
+                        width = width + 1
+                    else break end
+                end
+                
+                local canExtend = true
+                while (y + height <= maxY) and canExtend do
+                    for k = 0, width - 1 do
+                        local nextY = y + height
+                        local nextX = x + k
+                        if not grid[nextY] or not grid[nextY][nextX] or (visited[nextY] and visited[nextY][nextX]) then
+                            canExtend = false
+                            break
+                        end
+                        local nextRaw = grid[nextY][nextX]
+                        local nextColor = {
+                            snapValue(nextRaw[1], snap),
+                            snapValue(nextRaw[2], snap),
+                            snapValue(nextRaw[3], snap),
+                            nextRaw[4]
+                        }
+                        if not areRawColorsSimilar(color, nextColor, tolerance) then
+                            canExtend = false
+                            break
+                        end
+                    end
+                    if canExtend then height = height + 1 end
+                end
+                
+                for dy = 0, height - 1 do
+                    if not visited[y+dy] then visited[y+dy] = {} end
+                    for dx = 0, width - 1 do visited[y+dy][x+dx] = true end
+                end
+                
+                local sizeX = width * blockSize
+                local sizeZ = height * blockSize
+                
+                local relCenterX = (x + (width - 1) / 2) - maxX
+                local relCenterZ = (y + (height - 1) / 2) - maxY
+                local centerX = relCenterX * blockSize
+                local centerZ = relCenterZ * blockSize
+                
+                local finalX, finalZ
+                if currentRotation == 0 then
+                    finalX, finalZ = centerX, centerZ
+                elseif currentRotation == 1 then 
+                    finalX, finalZ = -centerZ, centerX
+                    sizeX, sizeZ = sizeZ, sizeX 
+                elseif currentRotation == 2 then 
+                    finalX, finalZ = -centerX, -centerZ
+                elseif currentRotation == 3 then 
+                    finalX, finalZ = centerZ, -centerX
+                    sizeX, sizeZ = sizeZ, sizeX 
+                end
+                
+                local finalPos = startPos + Vector3.new(finalX, extraY, finalZ)
+
+                partsCount = partsCount + 1
+                local part = getPooledPart(partsCount)
+                part.CastShadow = useShadows
+                part.Color = finalColor
+                part.Transparency = a and (1 - (a / 255)) or 0
+                part.Size = Vector3.new(sizeX, 0.5, sizeZ)
+                part.Position = finalPos
+                if part.Parent ~= imageContainer then
+                    part.Parent = imageContainer
+                end
+                
+                if not fastMode and partsCount % 400 == 0 then
+                    setStatus("Meshing: " .. partsCount)
+                    RunService.Heartbeat:Wait()
+                end
+            end
+        end
+    end
+
+    for i = partsCount + 1, #partPool do
+        if partPool[i].Parent ~= nil then
+            partPool[i].Parent = nil
+        end
+    end
+    
+    if spawnToken ~= myToken then return end
+    setStatus("Parts: " .. partsCount, Color3.fromRGB(0, 255, 0))
+    isSpawning = false
+end
+
+-- ============================================================================
+-- BUILD LOGIC (UNLIMITED RADIUS, AUTOMATED MULTI-FRAME ON MATCHED BG STACK)
 -- ============================================================================
 
 local function findTool(char, backpack, names)
@@ -1034,7 +2213,7 @@ local function equipToolAndWait(humanoid, char, backpack, names)
     return nil
 end
 
-local function runBuildLoop()
+local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, totalBuiltSoFar, totalFixedSoFar)
     local builtCount = 0
     local repairedCount = 0
     local skippedCount = 0
@@ -1045,24 +2224,53 @@ local function runBuildLoop()
     if not initFolder or not copiedBlock or not copiedBlock.PrimaryPart or not imageContainer then
         stopBuilding("Blocks, image, or template missing!")
         statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-        return
+        return false, builtCount, repairedCount, skippedCount
     end
 
-    -- Make visible ghost blocks 75% transparent while building
+    -- If this frame has a pinned BG block and a detected bgColor, server-paint that BG block first
+    if bgBlockForFrame and bgBlockForFrame.Parent and bgBlockForFrame.PrimaryPart and gridBgColor then
+        local char = player.Character
+        local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+        local backpack = player:FindFirstChild("Backpack")
+        if char and humanoid and backpack then
+            if not areColor3sSimilar(bgBlockForFrame.PrimaryPart.Color, gridBgColor, 3) then
+                setStatus("Painting BG...", Color3.fromRGB(200, 100, 255))
+                local paintTool = equipToolAndWait(humanoid, char, backpack, {"PaintingTool", "PaintTool"})
+                if paintTool and paintTool:FindFirstChild("RF") then
+                    for _, desc in ipairs(bgBlockForFrame:GetDescendants()) do
+                        if desc:IsA("BasePart") then
+                            desc.Color = gridBgColor
+                        end
+                    end
+                    pcall(function()
+                        paintTool.RF:InvokeServer({{bgBlockForFrame, gridBgColor}})
+                    end)
+                end
+            end
+            -- Update origBGColors so Clear doesn't revert permanently server-painted BG blocks
+            local map = {}
+            for _, desc in ipairs(bgBlockForFrame:GetDescendants()) do
+                if desc:IsA("BasePart") then
+                    map[desc] = gridBgColor
+                end
+            end
+            origBGColors[bgBlockForFrame] = map
+        end
+    end
+
     setBuildGhostTransparency(true)
 
     local useColorFilter = (pickedColor ~= nil)
     local tCF = copiedBlock.PrimaryPart.CFrame
     local tSz = copiedBlock.PrimaryPart.Size
     local tColor = copiedBlock.PrimaryPart.Color
-    local targetY = tCF.Position.Y
+    local targetY = tCF.Position.Y + deltaY
     local tWorldSizeX = math.abs(tCF.RightVector.X) * tSz.X + math.abs(tCF.UpVector.X) * tSz.Y + math.abs(tCF.LookVector.X) * tSz.Z
     local tWorldSizeZ = math.abs(tCF.RightVector.Z) * tSz.X + math.abs(tCF.UpVector.Z) * tSz.Y + math.abs(tCF.LookVector.Z) * tSz.Z
     local targetHalfY = (math.abs(tCF.RightVector.Y) * tSz.X + math.abs(tCF.UpVector.Y) * tSz.Y + math.abs(tCF.LookVector.Y) * tSz.Z) / 2
 
-    -- 1. Build spatial hash grid once (yielding so low-end devices don't freeze)
-    statusLabel.Text = "Scanning blocks..."
-    statusLabel.TextColor3 = Color3.fromRGB(255, 200, 0)
+    -- 1. Build spatial hash grid for this frame's Y layer (automatically ignores matchedBlockSet)
+    setStatus("Scanning blocks...", Color3.fromRGB(255, 200, 0))
 
     local spatialGrid = {}
     local existingBlocksList = initFolder:GetChildren()
@@ -1070,7 +2278,7 @@ local function runBuildLoop()
         if not isBuilding then
             setBuildGhostTransparency(false)
             unequipAllTools()
-            return
+            return false, builtCount, repairedCount, skippedCount
         end
         addBlockToSpatialGrid(spatialGrid, existingBlocksList[i], targetY, targetHalfY, false)
         if i % 250 == 0 then
@@ -1078,7 +2286,7 @@ local function runBuildLoop()
         end
     end
 
-    -- 2. Collect source outlines & detect any unscaled / uncolored leftover blocks first
+    -- 2. Collect source outlines & detect any unscaled / uncolored leftover blocks
     local sourceParts = {}
     if useColorFilter then
         for outlinePart, box in pairs(outlineBoxMap) do
@@ -1099,7 +2307,7 @@ local function runBuildLoop()
         if not isBuilding then
             setBuildGhostTransparency(false)
             unequipAllTools()
-            return
+            return false, builtCount, repairedCount, skippedCount
         end
         local outlinePart = sourceParts[idx]
         local repairInfo = findUnfinishedBlockForOutline(spatialGrid, outlinePart, copiedBlock, tWorldSizeX, tWorldSizeZ, tColor)
@@ -1118,7 +2326,7 @@ local function runBuildLoop()
         if not isBuilding then
             setBuildGhostTransparency(false)
             unequipAllTools()
-            return
+            return false, builtCount, repairedCount, skippedCount
         end
         local outlinePart = sourceParts[idx]
         if repairMap[outlinePart] then
@@ -1135,7 +2343,9 @@ local function runBuildLoop()
         end
     end
 
-    -- 4. Main batched build loop
+    -- 4. Build every outline of this frame before advancing
+    local consecutiveCloneFailures = 0
+
     while isBuilding do
         local char = player.Character
         local humanoid = char and char:FindFirstChildOfClass("Humanoid")
@@ -1144,26 +2354,26 @@ local function runBuildLoop()
 
         if not char or not humanoid or not rootPart or not backpack then
             stopBuilding("Character not ready!")
-            break
+            return false, builtCount, repairedCount, skippedCount
         end
 
         if not copiedBlock or not copiedBlock.Parent or not copiedBlock.PrimaryPart then
             stopBuilding("Highlighted block missing!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            break
+            return false, builtCount, repairedCount, skippedCount
         end
 
         if not imageContainer or not imageContainer.Parent then
             stopBuilding("Spawn an image first!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            break
+            return false, builtCount, repairedCount, skippedCount
         end
 
         local playerFolder = getOwnedBlocksFolder()
         if not playerFolder then
             stopBuilding("Owned blocks folder missing!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            break
+            return false, builtCount, repairedCount, skippedCount
         end
 
         local trowelTool = findTool(char, backpack, {"TrowelTool"})
@@ -1173,20 +2383,20 @@ local function runBuildLoop()
         if not trowelTool or not trowelTool:FindFirstChild("OperationRF") then
             stopBuilding("Need TrowelTool!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            break
+            return false, builtCount, repairedCount, skippedCount
         end
         if not scaleTool or not scaleTool:FindFirstChild("RF") then
             stopBuilding("Need ScalingTool!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            break
+            return false, builtCount, repairedCount, skippedCount
         end
         if not paintTool or not paintTool:FindFirstChild("RF") then
             stopBuilding("Need PaintingTool!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            break
+            return false, builtCount, repairedCount, skippedCount
         end
 
-        -- Clean finished outlines & gather all outlines within 30 studs
+        -- Clean finished outlines & gather all remaining outlines (unlimited radius)
         local inRange = {}
         local rootPos = rootPart.Position
 
@@ -1215,29 +2425,18 @@ local function runBuildLoop()
 
         local remainingTotal = #pendingOutlines
         if remainingTotal == 0 then
-            statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
-            if repairedCount > 0 then
-                stopBuilding("Done! Built: " .. builtCount .. " Fixed: " .. repairedCount)
-            elseif skippedCount > 0 then
-                stopBuilding("Done! Built: " .. builtCount .. " Skipped: " .. skippedCount)
-            else
-                stopBuilding("Build Complete! (" .. builtCount .. ")")
-            end
-            break
+            return true, builtCount, repairedCount, skippedCount
         end
 
         if #inRange == 0 then
             unequipAllTools()
-            statusLabel.Text = "Move closer (" .. remainingTotal .. " left)"
-            statusLabel.TextColor3 = Color3.fromRGB(255, 200, 0)
+            setStatus("Move closer (" .. remainingTotal .. " left)", Color3.fromRGB(255, 200, 0))
             task.wait(0.25)
             continue
         end
 
-        -- Strictly sort from closest to furthest relative to character
         table.sort(inRange, function(a, b) return a.dist < b.dist end)
 
-        -- Separate repairs vs new clones up to BATCH_SIZE (20)
         local cloneBatch = {}
         local readyItems = {}
         local oldCFrame = copiedBlock.PrimaryPart.CFrame
@@ -1261,7 +2460,7 @@ local function runBuildLoop()
             else
                 local newCFrame = oldCFrame + Vector3.new(
                     outlinePart.Position.X - oldCFrame.Position.X,
-                    0,
+                    deltaY,
                     outlinePart.Position.Z - oldCFrame.Position.Z
                 )
                 table.insert(cloneBatch, {
@@ -1285,12 +2484,9 @@ local function runBuildLoop()
 
         isBatchActive = true
 
-        -- ====================================================================
-        -- PHASE 1: CLONE BATCH (Skip for already-cloned repair blocks)
-        -- ====================================================================
+        -- PHASE 1: CLONE
         if #cloneBatch > 0 then
-            statusLabel.Text = "Cloning " .. #cloneBatch .. " (" .. remainingTotal .. " left)..."
-            statusLabel.TextColor3 = Color3.fromRGB(0, 200, 255)
+            setStatus("Cloning " .. #cloneBatch .. " (" .. remainingTotal .. " left)...", Color3.fromRGB(0, 200, 255))
 
             trowelTool = equipToolAndWait(humanoid, char, backpack, {"TrowelTool"})
             if trowelTool and trowelTool:FindFirstChild("OperationRF") then
@@ -1400,13 +2596,19 @@ local function runBuildLoop()
 
         if #readyItems == 0 then
             isBatchActive = false
-            task.wait(0.1)
+            consecutiveCloneFailures = consecutiveCloneFailures + 1
+            if consecutiveCloneFailures >= 5 then
+                stopBuilding("Stopped: Out of blocks or server limit!")
+                statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+                return false, builtCount, repairedCount, skippedCount
+            end
+            task.wait(0.15)
             continue
         end
 
-        -- ====================================================================
-        -- PHASE 2: SCALE BATCH (Even if Build was just stopped, finish cloned items!)
-        -- ====================================================================
+        consecutiveCloneFailures = 0
+
+        -- PHASE 2: SCALE
         local itemsToScale = {}
         for _, item in ipairs(readyItems) do
             if item.needsScale and item.clonedBlock and item.clonedBlock.Parent and item.clonedBlock.PrimaryPart then
@@ -1415,8 +2617,7 @@ local function runBuildLoop()
         end
 
         if #itemsToScale > 0 then
-            statusLabel.Text = "Scaling " .. #itemsToScale .. "..."
-            statusLabel.TextColor3 = Color3.fromRGB(255, 165, 0)
+            setStatus("Scaling " .. #itemsToScale .. "...", Color3.fromRGB(255, 165, 0))
 
             scaleTool = equipToolAndWait(humanoid, char, backpack, {"ScalingTool", "ScaleTool"})
             if scaleTool and scaleTool:FindFirstChild("RF") then
@@ -1482,9 +2683,7 @@ local function runBuildLoop()
             end
         end
 
-        -- ====================================================================
-        -- PHASE 3: PAINT BATCH (1 single InvokeServer for all items needing paint)
-        -- ====================================================================
+        -- PHASE 3: PAINT
         local paintPayload = {}
         for _, item in ipairs(readyItems) do
             if item.needsPaint and item.clonedBlock and item.clonedBlock.Parent then
@@ -1499,8 +2698,7 @@ local function runBuildLoop()
         end
 
         if #paintPayload > 0 then
-            statusLabel.Text = "Painting " .. #paintPayload .. "..."
-            statusLabel.TextColor3 = Color3.fromRGB(200, 100, 255)
+            setStatus("Painting " .. #paintPayload .. "...", Color3.fromRGB(200, 100, 255))
 
             paintTool = equipToolAndWait(humanoid, char, backpack, {"PaintingTool", "PaintTool"})
             if paintTool and paintTool:FindFirstChild("RF") then
@@ -1510,9 +2708,7 @@ local function runBuildLoop()
             end
         end
 
-        -- ====================================================================
-        -- PHASE 4: COMMIT TO SPATIAL GRID & MARK FILLED
-        -- ====================================================================
+        -- PHASE 4: COMMIT
         for _, item in ipairs(readyItems) do
             if item.repairEntry then
                 removeEntryFromSpatialGrid(item.repairEntry)
@@ -1532,21 +2728,102 @@ local function runBuildLoop()
         if not isBuilding then
             setBuildGhostTransparency(false)
             unequipAllTools()
-            break
+            return false, builtCount, repairedCount, skippedCount
         end
 
         local approxLeft = math.max(0, remainingTotal - #readyItems)
-        statusLabel.Text = "Built: " .. builtCount .. " (" .. approxLeft .. " left)"
-        statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        setStatus("Built: " .. (totalBuiltSoFar + builtCount) .. " (" .. approxLeft .. " left)", Color3.fromRGB(0, 255, 0))
         RunService.Heartbeat:Wait()
     end
 
-    isBatchActive = false
-    setBuildGhostTransparency(false)
-    unequipAllTools()
+    return false, builtCount, repairedCount, skippedCount
+end
+
+local function runBuildLoop()
+    local totalBuilt = 0
+    local totalFixed = 0
+    local totalSkipped = 0
+
+    if #matchedChain > 0 then
+        local baseBG = matchedChain[1].block
+        if not baseBG or not baseBG.Parent or not baseBG.PrimaryPart then
+            stopBuilding("Matched BG block missing!")
+            statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+            return
+        end
+
+        local baseY = baseBG.PrimaryPart.Position.Y
+
+        for cIdx = 1, #matchedChain do
+            if not isBuilding then break end
+
+            local chainItem = matchedChain[cIdx]
+            local bgBlock = chainItem.block
+            local frameNum = chainItem.frameNum
+
+            if not bgBlock or not bgBlock.Parent or not bgBlock.PrimaryPart then
+                stopBuilding("BG block #" .. cIdx .. " missing!")
+                statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+                return
+            end
+
+            if totalFrames > 0 and frameNum > totalFrames then
+                break
+            end
+
+            -- Switch to this BG block's pinned frame and spawn its ghost outlines at this layer's Y
+            currentFrameIndex = frameNum
+            refreshListRows()
+
+            local deltaY = bgBlock.PrimaryPart.Position.Y - baseY
+            spawnImage(true, deltaY)
+            if not isBuilding then break end
+
+            local bgColor = cachedGrid and cachedGrid.bgColor or nil
+            local finished, b, r, s = buildCurrentFrameOutlines(deltaY, bgBlock, bgColor, totalBuilt, totalFixed)
+            totalBuilt = totalBuilt + b
+            totalFixed = totalFixed + r
+            totalSkipped = totalSkipped + s
+
+            if not finished or not isBuilding then
+                break
+            end
+        end
+
+        isBatchActive = false
+        setBuildGhostTransparency(false)
+        unequipAllTools()
+        if isBuilding then
+            statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+            if totalFixed > 0 then
+                stopBuilding("Done! Built: " .. totalBuilt .. " Fixed: " .. totalFixed)
+            elseif totalSkipped > 0 then
+                stopBuilding("Done! Built: " .. totalBuilt .. " Skipped: " .. totalSkipped)
+            else
+                stopBuilding("All Matched Frames Complete! (" .. totalBuilt .. ")")
+            end
+        end
+    else
+        local finished, b, r, s = buildCurrentFrameOutlines(0, nil, nil, 0, 0)
+        isBatchActive = false
+        setBuildGhostTransparency(false)
+        unequipAllTools()
+        if finished and isBuilding then
+            statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+            if r > 0 then
+                stopBuilding("Done! Built: " .. b .. " Fixed: " .. r)
+            elseif s > 0 then
+                stopBuilding("Done! Built: " .. b .. " Skipped: " .. s)
+            else
+                stopBuilding("Build Complete! (" .. b .. ")")
+            end
+        end
+    end
 end
 
 buildButton.MouseButton1Click:Connect(function()
+    stopVideoPlayback()
+
     if isBuilding then
         stopBuilding("Build Stopped")
         statusLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -1554,22 +2831,28 @@ buildButton.MouseButton1Click:Connect(function()
     end
 
     if not copiedBlock or not copiedBlock.Parent or not copiedBlock.PrimaryPart then
-        statusLabel.Text = "Highlight block first (Copy From)!"
-        statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+        setStatus("Highlight block first (Copy From)!", Color3.fromRGB(255, 100, 100))
         return
     end
 
-    if not imageContainer or not imageContainer.Parent then
-        statusLabel.Text = "Spawn an image first!"
-        statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+    if #matchedChain == 0 and (not imageContainer or not imageContainer.Parent) then
+        setStatus("Spawn an image first!", Color3.fromRGB(255, 100, 100))
         return
+    end
+
+    if #matchedChain > 0 then
+        local dataset, msg = ensureActiveDataset()
+        if not dataset then
+            statusLabel.Text = msg
+            statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+            return
+        end
     end
 
     local char = player.Character
     local backpack = player:FindFirstChild("Backpack")
     if not findTool(char, backpack, {"TrowelTool"}) or not findTool(char, backpack, {"ScalingTool", "ScaleTool"}) or not findTool(char, backpack, {"PaintingTool", "PaintTool"}) then
-        statusLabel.Text = "Need Trowel, Scale & Paint tools!"
-        statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+        setStatus("Need Trowel, Scale & Paint tools!", Color3.fromRGB(255, 100, 100))
         return
     end
 
@@ -1724,25 +3007,24 @@ showSizeButton.MouseButton1Click:Connect(function()
         if previewPart then previewPart:Destroy() previewPart = nil end
         isPreviewing = false
         rotateButton.TextColor3 = Color3.fromRGB(150, 150, 150)
-        statusLabel.Text = "Preview Off"
+        setStatus("Preview Off")
     else
-        local data, msg
-        if textBox.Text:match("^%s*$") and cachedGrid then
-            data, msg = cachedGrid, "Cached"
-        else
-            data, msg = parseToGrid(textBox.Text)
-        end
-
-        if not data then
+        local dataset, msg = ensureActiveDataset()
+        if not dataset then
             statusLabel.Text = msg
             statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+            return
+        end
+
+        local data, frameMsg = getGridForFrame(dataset, currentFrameIndex)
+        if not data then
+            setStatus(frameMsg or "Frame Error", Color3.fromRGB(255, 0, 0))
             return
         end
         cachedGrid = data
         isPreviewing = true
         rotateButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-        statusLabel.Text = (msg == "Cached") and "Preview On (Cached)" or "Preview On"
-        statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        setStatus((msg == "Cached") and "Preview On (Cached)" or "Preview On", Color3.fromRGB(0, 255, 0))
         updatePreview()
     end
 end)
@@ -1750,189 +3032,188 @@ end)
 rotateButton.MouseButton1Click:Connect(function()
     if not isPreviewing then return end
     currentRotation = (currentRotation + 1) % 4
-    statusLabel.Text = "Rotation: " .. (currentRotation * 90) .. "°"
+    setStatus("Rotation: " .. (currentRotation * 90) .. "°")
     updatePreview()
 end)
 
 -- ============================================================================
--- SPAWNING LOGIC
+-- BACKGROUND MODE SWITCHER
 -- ============================================================================
 
-local function spawnImage()
-    if isSpawning or isClearing then return end
-    stopBuilding()
-    pickedColor = nil
-    filledOutlines = {}
-    originalTransparencies = {}
-    
-    if not (textBox.Text:match("^%s*$") and cachedGrid) then
-        local data, msg = parseToGrid(textBox.Text)
-        if not data then
-            statusLabel.Text = msg
-            statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
-            return
-        end
-        cachedGrid = data
-    end
-    
-    if imageContainer then 
-        isClearing = true
-        for _, box in ipairs(activeSelectionBoxes) do box:Destroy() end
-        activeSelectionBoxes = {}
-        boxIndexMap = {}
-        outlineBoxMap = {}
-        imageContainer:Destroy() 
-        isClearing = false
-    end
-    
-    isSpawning = true
-    statusLabel.Text = "Meshing..."
-    statusLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
-    task.wait()
+bgModeBtn.MouseButton1Click:Connect(function()
+    bgModeIndex = (bgModeIndex % #BG_MODES) + 1
+    local mode = BG_MODES[bgModeIndex]
+    bgModeBtn.Text = mode.label
+    bgModeBtn.BackgroundColor3 = mode.color
 
-    local blockSize, _ = getSettings()
-    local tolerance = getTolerance()
-    local snap = getSnap()
-    
-    local startPos = cachedStartPos
-    if not startPos then
-        local char = player.Character
-        if char and char:FindFirstChild("HumanoidRootPart") then
-            startPos = char.HumanoidRootPart.Position - Vector3.new(0,3,0)
+    -- Match can only stay active when BG: Auto is ON
+    if mode.key ~= "Auto" then
+        disableMatchMode()
+        clearMatchedChain()
+    end
+
+    for _, dataset in pairs(parsedCache) do
+        dataset.grids = {}
+        dataset.gridOrder = {}
+    end
+    if activeDataset then
+        activeDataset.grids = {}
+        activeDataset.gridOrder = {}
+        local data = getGridForFrame(activeDataset, currentFrameIndex)
+        if data then
+            cachedGrid = data
+        end
+    end
+
+    if imageContainer and not isPlayingVideo then
+        task.spawn(function()
+            spawnImage(false)
+        end)
+    end
+end)
+
+-- ============================================================================
+-- FRAME SWITCHING (<, List, >, Play)
+-- ============================================================================
+
+jumpToFrame = function(targetIdx, fastMode)
+    local dataset, msg = ensureActiveDataset()
+    if not dataset then
+        statusLabel.Text = msg
+        statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+        return
+    end
+
+    if isBuilding then
+        stopBuilding()
+    end
+
+    currentFrameIndex = math.clamp(targetIdx, 1, totalFrames)
+    local data, frameMsg = getGridForFrame(dataset, currentFrameIndex)
+    if not data then
+        setStatus(frameMsg or "Frame Error", Color3.fromRGB(255, 0, 0))
+        return
+    end
+
+    cachedGrid = data
+    refreshListRows()
+    statusLabel.Text = "Frame: " .. currentFrameIndex .. "/" .. totalFrames
+    statusLabel.TextColor3 = Color3.fromRGB(0, 255, 255)
+
+    if isPreviewing then
+        updatePreview()
+    end
+
+    if imageContainer then
+        if fastMode then
+            spawnImage(true)
         else
-            statusLabel.Text = "No Position Set!"
-            isSpawning = false
-            return
+            task.spawn(function()
+                spawnImage(false)
+            end)
         end
     end
-    
-    imageContainer = Instance.new("Folder")
-    imageContainer.Name = "BABFT_Image"
-    imageContainer.Parent = game.Workspace
-
-    local grid = cachedGrid.grid
-    local minX, maxX, minY, maxY = cachedGrid.minX, cachedGrid.maxX, cachedGrid.minY, cachedGrid.maxY
-    local visited = {}
-    local partsCount = 0
-
-    for y = minY, maxY do
-        for x = minX, maxX do
-            if not isSpawning then break end
-            
-            if grid[y] and grid[y][x] and not (visited[y] and visited[y][x]) then
-                local rawColor = grid[y][x]
-                
-                local r = snapValue(rawColor[1], snap)
-                local g = snapValue(rawColor[2], snap)
-                local b = snapValue(rawColor[3], snap)
-                local a = rawColor[4]
-                
-                local color = {r, g, b, a}
-                local finalColor = Color3.fromRGB(r, g, b)
-                
-                local width, height = 1, 1
-                
-                -- Greedy X
-                while (x + width <= maxX) and grid[y][x+width] and not (visited[y] and visited[y][x+width]) do
-                    local nextRaw = grid[y][x+width]
-                    local nextColor = {
-                        snapValue(nextRaw[1], snap),
-                        snapValue(nextRaw[2], snap),
-                        snapValue(nextRaw[3], snap),
-                        nextRaw[4]
-                    }
-                    
-                    if areRawColorsSimilar(color, nextColor, tolerance) then
-                        width = width + 1
-                    else break end
-                end
-                
-                -- Greedy Y
-                local canExtend = true
-                while (y + height <= maxY) and canExtend do
-                    for k = 0, width - 1 do
-                        local nextY = y + height
-                        local nextX = x + k
-                        if not grid[nextY] or not grid[nextY][nextX] or (visited[nextY] and visited[nextY][nextX]) then
-                            canExtend = false
-                            break
-                        end
-                        local nextRaw = grid[nextY][nextX]
-                        local nextColor = {
-                            snapValue(nextRaw[1], snap),
-                            snapValue(nextRaw[2], snap),
-                            snapValue(nextRaw[3], snap),
-                            nextRaw[4]
-                        }
-                        if not areRawColorsSimilar(color, nextColor, tolerance) then
-                            canExtend = false
-                            break
-                        end
-                    end
-                    if canExtend then height = height + 1 end
-                end
-                
-                for dy = 0, height - 1 do
-                    if not visited[y+dy] then visited[y+dy] = {} end
-                    for dx = 0, width - 1 do visited[y+dy][x+dx] = true end
-                end
-                
-                local sizeX = width * blockSize
-                local sizeZ = height * blockSize
-                
-                local relCenterX = (x + (width - 1) / 2) - maxX
-                local relCenterZ = (y + (height - 1) / 2) - maxY
-                local centerX = relCenterX * blockSize
-                local centerZ = relCenterZ * blockSize
-                
-                local finalX, finalZ
-                if currentRotation == 0 then
-                    finalX, finalZ = centerX, centerZ
-                elseif currentRotation == 1 then 
-                    finalX, finalZ = -centerZ, centerX
-                    sizeX, sizeZ = sizeZ, sizeX 
-                elseif currentRotation == 2 then 
-                    finalX, finalZ = -centerX, -centerZ
-                elseif currentRotation == 3 then 
-                    finalX, finalZ = centerZ, -centerX
-                    sizeX, sizeZ = sizeZ, sizeX 
-                end
-                
-                local finalPos = startPos + Vector3.new(finalX, 0, finalZ)
-
-                local part = Instance.new("Part")
-                part.Anchored = true
-                part.CanCollide = false
-                
-                part.TopSurface = Enum.SurfaceType.Smooth
-                part.BottomSurface = Enum.SurfaceType.Smooth
-                part.Material = Enum.Material.Plastic 
-                part.CastShadow = useShadows
-                
-                part.Color = finalColor
-                if a then part.Transparency = 1 - (a / 255) end
-                part.Size = Vector3.new(sizeX, 0.5, sizeZ)
-                part.Position = finalPos
-                part.Parent = imageContainer
-                
-                partsCount = partsCount + 1
-                if partsCount % 200 == 0 then
-                    statusLabel.Text = "Meshing: " .. partsCount
-                    RunService.Heartbeat:Wait()
-                end
-            end
-        end
-    end
-    
-    statusLabel.Text = "Done! Parts: " .. partsCount
-    statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
-    isSpawning = false
 end
 
-onButton.MouseButton1Click:Connect(spawnImage)
+prevFrameBtn.MouseButton1Click:Connect(function()
+    stopVideoPlayback()
+    local dataset, msg = ensureActiveDataset()
+    if not dataset then
+        statusLabel.Text = msg
+        statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+        return
+    end
+    local target = (currentFrameIndex > 1) and (currentFrameIndex - 1) or totalFrames
+    jumpToFrame(target, false)
+end)
+
+nextFrameBtn.MouseButton1Click:Connect(function()
+    stopVideoPlayback()
+    local dataset, msg = ensureActiveDataset()
+    if not dataset then
+        statusLabel.Text = msg
+        statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+        return
+    end
+    local target = (currentFrameIndex < totalFrames) and (currentFrameIndex + 1) or 1
+    jumpToFrame(target, false)
+end)
+
+listFrameBtn.MouseButton1Click:Connect(function()
+    listFrame.Visible = not listFrame.Visible
+    if listFrame.Visible then
+        if not textBox.Text:match("^%s*$") or not activeDataset then
+            local dataset, msg = ensureActiveDataset()
+            if dataset then
+                setStatus("Loaded " .. totalFrames .. " frame(s)", Color3.fromRGB(0, 255, 255))
+            elseif msg ~= "Empty Input" then
+                statusLabel.Text = msg
+                statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+            end
+        end
+        refreshListRows()
+    end
+end)
+
+playVideoBtn.MouseButton1Click:Connect(function()
+    if isPlayingVideo then
+        stopVideoPlayback()
+        return
+    end
+
+    local dataset, msg = ensureActiveDataset()
+    if not dataset then
+        statusLabel.Text = msg
+        statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+        return
+    end
+
+    if isBuilding then
+        stopBuilding()
+    end
+
+    if not imageContainer or not imageContainer.Parent then
+        imageContainer = Instance.new("Folder")
+        imageContainer.Name = "BABFT_Image"
+        imageContainer.Parent = game.Workspace
+    end
+
+    isPlayingVideo = true
+    playVideoBtn.Text = "Pause"
+    playVideoBtn.BackgroundColor3 = Color3.fromRGB(160, 120, 0)
+
+    local frameTime = 1 / VIDEO_FPS
+    videoPlayThread = task.spawn(function()
+        local nextTick = os.clock()
+        while isPlayingVideo and screenGui.Parent do
+            jumpToFrame(currentFrameIndex, true)
+            currentFrameIndex = (currentFrameIndex < totalFrames) and (currentFrameIndex + 1) or 1
+
+            nextTick = nextTick + frameTime
+            local dt = nextTick - os.clock()
+            if dt < -frameTime then
+                nextTick = os.clock()
+                RunService.Heartbeat:Wait()
+            elseif dt > 0 then
+                task.wait(dt)
+            else
+                RunService.Heartbeat:Wait()
+            end
+        end
+        stopVideoPlayback()
+    end)
+end)
+
+onButton.MouseButton1Click:Connect(function()
+    stopVideoPlayback()
+    task.spawn(function()
+        spawnImage(false)
+    end)
+end)
 offButton.MouseButton1Click:Connect(clearImage)
 
 destroyButton.MouseButton1Click:Connect(function()
+    stopVideoPlayback()
     stopBuilding("Stopping...")
     local waitCount = 0
     while isBatchActive and waitCount < 40 do
@@ -1940,7 +3221,9 @@ destroyButton.MouseButton1Click:Connect(function()
         waitCount = waitCount + 1
     end
     clearImage()
+    clearMatchedChain()
     if copyFromConnection then copyFromConnection:Disconnect() copyFromConnection = nil end
+    if matchConnection then matchConnection:Disconnect() matchConnection = nil end
     if positionConnection then positionConnection:Disconnect() positionConnection = nil end
     if pickerConnection then pickerConnection:Disconnect() pickerConnection = nil end
     if copyFromHighlight then copyFromHighlight:Destroy() copyFromHighlight = nil end
