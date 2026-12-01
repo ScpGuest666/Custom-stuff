@@ -59,8 +59,8 @@ registerCleanup(screenGui)
 local mainFrame = Instance.new("Frame")
 mainFrame.Parent = screenGui
 mainFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-mainFrame.Size = UDim2.new(0, 150, 0, 130)
-mainFrame.Position = UDim2.new(0.3, 0, 0.5, -65)
+mainFrame.Size = UDim2.new(0, 150, 0, 160)
+mainFrame.Position = UDim2.new(0.3, 0, 0.5, -80)
 mainFrame.Draggable = true
 mainFrame.Active = true
 
@@ -100,6 +100,53 @@ local copyBtn = createButton("CopyBtn", "Copy", 82, 75, 60, 23)
 -- Row 4
 local rotateBtn = createButton("RotateBtn", "Rotate", 8, 105, 60, 23)
 local destroyBtn = createButton("DestroyBtn", "Destroy", 82, 105, 60, 23)
+-- Row 5 (Mode Toggle)
+local modeBtn = createButton("ModeBtn", "Trowel: Mix (3)", 8, 134, 134, 20)
+modeBtn.BackgroundColor3 = Color3.fromRGB(65, 65, 95)
+
+local trowelModes = {"Mix (3)", "Instant (1)", "ScaleHack"}
+local currentModeIndex = 1
+
+-- ============================================================================
+-- HELPERS
+-- ============================================================================
+local function getOwnedFolder()
+    local ownerName = player.Name
+    pcall(function()
+        if player.Settings.ShareBlocks.Value and player.Team and player.Team.TeamLeader then
+            ownerName = player.Team.TeamLeader.Value
+        end
+    end)
+    return workspace.Blocks:FindFirstChild(ownerName)
+end
+
+local function equipToolFast(char, humanoid, names)
+    for _, name in ipairs(names) do
+        local existing = char:FindFirstChild(name)
+        if existing then
+            return existing, false
+        end
+    end
+
+    local backpack = player:FindFirstChild("Backpack")
+    if not backpack then return nil, false end
+
+    for _, name in ipairs(names) do
+        local found = backpack:FindFirstChild(name)
+        if found then
+            humanoid:EquipTool(found)
+            local timeout = 0
+            while found.Parent ~= char and timeout < 20 do
+                task.wait()
+                timeout = timeout + 1
+            end
+            task.wait()
+            return found, true
+        end
+    end
+
+    return nil, false
+end
 
 -- ============================================================================
 -- RANDOM BLOCK SELECTOR
@@ -140,21 +187,7 @@ local function requestPlacement()
         local humanoid = char and char:FindFirstChildOfClass("Humanoid")
         if not char or not humanoid then isProcessing = false pendingPlacements = 0 return end
 
-        local tool = char:FindFirstChild("BuildingTool")
-        local wasAutoEquipped = false
-
-        if not tool then
-            local backpack = player:FindFirstChild("Backpack")
-            if backpack then
-                tool = backpack:FindFirstChild("BuildingTool")
-                if tool then
-                    humanoid:EquipTool(tool)
-                    wasAutoEquipped = true
-                    task.wait()
-                end
-            end
-        end
-
+        local tool, wasAutoEquipped = equipToolFast(char, humanoid, {"BuildingTool"})
         if not tool or not tool:FindFirstChild("RF") then
             if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
             isProcessing = false
@@ -192,7 +225,7 @@ local function requestPlacement()
 end
 
 -- ============================================================================
--- MULTI-BLOCK RANDOM SCALE FUNCTION
+-- MULTI-BLOCK RANDOM SCALE FUNCTION (All Blocks in 1 Concurrent Wave)
 -- ============================================================================
 local isScaling = false
 
@@ -207,20 +240,7 @@ local function randomScaleBlocks()
             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
             if not humanoid or not rootPart then return end
 
-            local tool = char:FindFirstChild("ScalingTool") or char:FindFirstChild("ScaleTool")
-            local wasAutoEquipped = false
-
-            if not tool then
-                local backpack = player:FindFirstChild("Backpack")
-                if backpack then
-                    tool = backpack:FindFirstChild("ScalingTool") or backpack:FindFirstChild("ScaleTool")
-                    if tool then
-                        humanoid:EquipTool(tool)
-                        wasAutoEquipped = true
-                    end
-                end
-            end
-
+            local tool, wasAutoEquipped = equipToolFast(char, humanoid, {"ScalingTool", "ScaleTool"})
             if not tool or not tool:FindFirstChild("RF") then
                 status.Text = "Need ScalingTool!"
                 if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
@@ -228,29 +248,13 @@ local function randomScaleBlocks()
             end
 
             local rf = tool:FindFirstChild("RF")
-
-            local timeout = 0
-            while tool.Parent ~= char and timeout < 20 do
-                task.wait(0.05)
-                timeout = timeout + 1
-            end
-            task.wait(0.2)
-
-            local ownerName = player.Name
-            pcall(function()
-                if player.Settings.ShareBlocks.Value and player.Team and player.Team.TeamLeader then
-                    ownerName = player.Team.TeamLeader.Value
-                end
-            end)
-
-            local playerFolder = workspace.Blocks:FindFirstChild(ownerName)
+            local playerFolder = getOwnedFolder()
             local validBlocks = {}
 
             if playerFolder then
                 for _, block in ipairs(playerFolder:GetChildren()) do
                     if block:IsA("Model") and block.PrimaryPart and string.find(block.Name, "Block") then
-                        local distance = (block.PrimaryPart.Position - rootPart.Position).Magnitude
-                        if distance <= 10 then
+                        if (block.PrimaryPart.Position - rootPart.Position).Magnitude <= 50 then
                             table.insert(validBlocks, block)
                         end
                     end
@@ -263,21 +267,14 @@ local function randomScaleBlocks()
                 return
             end
 
-            local blocksToScale = math.min(#validBlocks, 15)
-            status.Text = "Scaling " .. blocksToScale .. " blocks..."
-
             local scaleAmounts = {0, 0.2, 0.5, 1, 2}
             local axes = {"X", "Y", "Z"}
+            local batchHandles = {}
+            local batchItems = {}
 
-            local handles = Instance.new("Handles")
-            handles.Style = Enum.HandlesStyle.Resize
-            handles.Color3 = Color3.fromRGB(172, 78, 1)
-            handles.Parent = player.PlayerGui
+            status.Text = "Scaling " .. #validBlocks .. " blocks..."
 
-            for i = 1, blocksToScale do
-                if not isAlive then break end
-                local targetBlock = validBlocks[i]
-
+            for _, targetBlock in ipairs(validBlocks) do
                 if targetBlock and targetBlock.PrimaryPart then
                     local currentSize = targetBlock.PrimaryPart.Size
                     local currentCFrame = targetBlock.PrimaryPart.CFrame
@@ -287,14 +284,12 @@ local function randomScaleBlocks()
                     local direction = math.random() > 0.5 and 1 or -1
                     local deltaAmount = chosenScale * direction
 
-                    local scaleGui = player.PlayerGui:FindFirstChild("ScaleToolDisplayGui")
-                    if scaleGui and scaleGui:FindFirstChild("BlockImage") and scaleGui.BlockImage:FindFirstChild("More") then
-                        local scaleBox = scaleGui.BlockImage.More:FindFirstChild("Scale") and scaleGui.BlockImage.More.Scale:FindFirstChild("TextBox")
-                        if scaleBox then scaleBox.Text = tostring(chosenScale) end
-                    end
-
+                    local handles = Instance.new("Handles")
+                    handles.Style = Enum.HandlesStyle.Resize
+                    handles.Color3 = Color3.fromRGB(172, 78, 1)
                     handles.Adornee = targetBlock.PrimaryPart
-                    task.wait(0.05)
+                    handles.Parent = player.PlayerGui
+                    table.insert(batchHandles, handles)
 
                     local newSize = currentSize
                     if randomAxis == "X" then
@@ -310,21 +305,51 @@ local function randomScaleBlocks()
 
                     targetBlock.PrimaryPart:BreakJoints()
                     targetBlock.PrimaryPart.Anchored = true
-                    task.wait()
-                    targetBlock.PrimaryPart.CFrame = newCFrame
-                    targetBlock.PrimaryPart.Size = newSize
 
-                    pcall(function()
-                        rf:InvokeServer(targetBlock, newSize, newCFrame)
-                    end)
-
-                    task.wait(0.1)
+                    table.insert(batchItems, {
+                        block = targetBlock,
+                        size = newSize,
+                        cframe = newCFrame
+                    })
                 end
             end
 
-            status.Text = "Scaled successfully!"
-            task.wait(0.1)
-            handles:Destroy()
+            if #batchItems > 0 then
+                task.wait()
+
+                local pending = 0
+                local completed = 0
+                for _, item in ipairs(batchItems) do
+                    local targetBlock = item.block
+                    if targetBlock and targetBlock.PrimaryPart then
+                        targetBlock.PrimaryPart.CFrame = item.cframe
+                        targetBlock.PrimaryPart.Size = item.size
+
+                        pending = pending + 1
+                        task.spawn(function()
+                            local ok = pcall(function()
+                                rf:InvokeServer(targetBlock, item.size, item.cframe)
+                            end)
+                            if ok then
+                                completed = completed + 1
+                            end
+                            pending = pending - 1
+                        end)
+                    end
+                end
+
+                local waitElapsed = 0
+                while pending > 0 and waitElapsed < 6 and isAlive do
+                    waitElapsed = waitElapsed + task.wait()
+                end
+
+                status.Text = string.format("Scaled %d/%d!", completed, #batchItems)
+            end
+
+            for _, h in ipairs(batchHandles) do
+                if h and h.Parent then h:Destroy() end
+            end
+
             if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
         end)
 
@@ -337,7 +362,7 @@ local function randomScaleBlocks()
 end
 
 -- ============================================================================
--- RANDOM PAINT FUNCTION
+-- RANDOM PAINT FUNCTION (Single Call, Radius 50)
 -- ============================================================================
 local isPainting = false
 
@@ -352,20 +377,7 @@ local function paintRandomBlocks()
             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
             if not humanoid or not rootPart then return end
 
-            local tool = char:FindFirstChild("PaintingTool") or char:FindFirstChild("PaintTool")
-            local wasAutoEquipped = false
-
-            if not tool then
-                local backpack = player:FindFirstChild("Backpack")
-                if backpack then
-                    tool = backpack:FindFirstChild("PaintingTool") or backpack:FindFirstChild("PaintTool")
-                    if tool then
-                        humanoid:EquipTool(tool)
-                        wasAutoEquipped = true
-                    end
-                end
-            end
-
+            local tool, wasAutoEquipped = equipToolFast(char, humanoid, {"PaintingTool", "PaintTool"})
             if not tool or not tool:FindFirstChild("RF") then
                 status.Text = "Need PaintingTool!"
                 if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
@@ -373,29 +385,13 @@ local function paintRandomBlocks()
             end
 
             local rf = tool:FindFirstChild("RF")
-
-            local timeout = 0
-            while tool.Parent ~= char and timeout < 20 do
-                task.wait(0.05)
-                timeout = timeout + 1
-            end
-            task.wait(0.2)
-
-            local ownerName = player.Name
-            pcall(function()
-                if player.Settings.ShareBlocks.Value and player.Team and player.Team.TeamLeader then
-                    ownerName = player.Team.TeamLeader.Value
-                end
-            end)
-
-            local playerFolder = workspace.Blocks:FindFirstChild(ownerName)
+            local playerFolder = getOwnedFolder()
             local validObjects = {}
 
             if playerFolder then
                 for _, obj in ipairs(playerFolder:GetChildren()) do
                     if obj:IsA("Model") and obj.PrimaryPart then
-                        local distance = (obj.PrimaryPart.Position - rootPart.Position).Magnitude
-                        if distance <= 15 then
+                        if (obj.PrimaryPart.Position - rootPart.Position).Magnitude <= 50 then
                             table.insert(validObjects, obj)
                         end
                     end
@@ -408,13 +404,10 @@ local function paintRandomBlocks()
                 return
             end
 
-            local objectsToPaint = math.min(#validObjects, 15)
-            status.Text = "Painting " .. objectsToPaint .. " objects..."
+            status.Text = "Painting " .. #validObjects .. " objects..."
 
             local paintPayload = {}
-
-            for i = 1, objectsToPaint do
-                local obj = validObjects[i]
+            for _, obj in ipairs(validObjects) do
                 local randomColor = Color3.fromRGB(math.random(0, 255), math.random(0, 255), math.random(0, 255))
                 table.insert(paintPayload, {obj, randomColor})
 
@@ -429,9 +422,7 @@ local function paintRandomBlocks()
                 rf:InvokeServer(paintPayload)
             end)
 
-            status.Text = "Painted successfully!"
-            task.wait(0.2)
-
+            status.Text = "Painted " .. #validObjects .. "!"
             if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
         end)
 
@@ -444,47 +435,123 @@ local function paintRandomBlocks()
 end
 
 -- ============================================================================
--- TROWEL TOOL FUNCTIONS (Randomized Per-Block Move, Copy, Rotate)
+-- TROWEL + SCALEHACK ACTIONS
 -- ============================================================================
 local isTrowelBusy = false
-local TROWEL_SEARCH_RADIUS = 30
-local TROWEL_MOVE_RADIUS = 15
 
-local function getRandomOffset(maxRadius)
-    local theta = math.random() * math.pi * 2
-    local phi = math.acos(2 * math.random() - 1)
-    local r = math.random() * maxRadius
-    return Vector3.new(
-        r * math.sin(phi) * math.cos(theta),
-        r * math.cos(phi),
-        r * math.sin(phi) * math.sin(theta)
-    )
-end
-
-local function getNearbyBlocksForTrowel(radius)
+local function getNearbyBlocksForTrowel(radius, blocksOnly)
     local blocks = {}
     local char = player.Character
     local rootPart = char and char:FindFirstChild("HumanoidRootPart")
     if not rootPart then return blocks end
 
-    local ownerName = player.Name
-    pcall(function()
-        if player.Settings.ShareBlocks.Value and player.Team and player.Team.TeamLeader then
-            ownerName = player.Team.TeamLeader.Value
-        end
-    end)
-
-    local playerFolder = workspace.Blocks:FindFirstChild(ownerName)
+    local playerFolder = getOwnedFolder()
     if playerFolder then
         for _, b in ipairs(playerFolder:GetChildren()) do
             if b:IsA("Model") and b.PrimaryPart then
-                if (b.PrimaryPart.Position - rootPart.Position).Magnitude <= radius then
-                    table.insert(blocks, b)
+                if (not blocksOnly or string.find(b.Name, "Block")) then
+                    if (b.PrimaryPart.Position - rootPart.Position).Magnitude <= radius then
+                        table.insert(blocks, b)
+                    end
                 end
             end
         end
     end
     return blocks
+end
+
+local function performScaleHackAction(actionType, customBlocks)
+    local char = player.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return end
+
+    local tool, wasAutoEquipped = equipToolFast(char, humanoid, {"ScalingTool", "ScaleTool"})
+    if not tool or not tool:FindFirstChild("RF") then
+        status.Text = "Need ScalingTool!"
+        if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+        return
+    end
+
+    local rf = tool:FindFirstChild("RF")
+    local blocks
+
+    if customBlocks then
+        blocks = {}
+        for _, b in ipairs(customBlocks) do
+            if typeof(b) == "Instance" and b:IsA("Model") and b.PrimaryPart and string.find(b.Name, "Block") then
+                table.insert(blocks, b)
+            end
+        end
+    else
+        blocks = getNearbyBlocksForTrowel(50, true)
+    end
+
+    if #blocks == 0 then
+        if customBlocks then
+            status.Text = "Copied +" .. #customBlocks .. "!"
+        else
+            status.Text = "No Block parts nearby!"
+        end
+        if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+        return
+    end
+
+    status.Text = "ScaleHack " .. actionType .. " (" .. #blocks .. ")..."
+
+    local items = {}
+    for _, b in ipairs(blocks) do
+        if b and b.PrimaryPart then
+            local currentSize = b.PrimaryPart.Size
+            local currentCFrame = b.PrimaryPart.CFrame
+            local newCFrame = currentCFrame
+
+            if actionType == "Move" then
+                newCFrame = currentCFrame * CFrame.new(math.random(-5, 5), math.random(0, 5), math.random(-5, 5))
+            elseif actionType == "Rotate" then
+                newCFrame = currentCFrame * CFrame.Angles(
+                    math.rad(math.random(0, 359)),
+                    math.rad(math.random(0, 359)),
+                    math.rad(math.random(0, 359))
+                )
+            end
+
+            b.PrimaryPart:BreakJoints()
+            b.PrimaryPart.Anchored = true
+            table.insert(items, {block = b, size = currentSize, cframe = newCFrame})
+        end
+    end
+
+    task.wait()
+
+    local pending = 0
+    local completed = 0
+    for _, item in ipairs(items) do
+        local b = item.block
+        if b and b.PrimaryPart then
+            b.PrimaryPart.CFrame = item.cframe
+            pending = pending + 1
+            task.spawn(function()
+                local ok = pcall(function()
+                    rf:InvokeServer(b, item.size, item.cframe)
+                end)
+                if ok then completed = completed + 1 end
+                pending = pending - 1
+            end)
+        end
+    end
+
+    local waitElapsed = 0
+    while pending > 0 and waitElapsed < 6 and isAlive do
+        waitElapsed = waitElapsed + task.wait()
+    end
+
+    if customBlocks then
+        status.Text = string.format("Copied +%d (Scattered %d)", #customBlocks, completed)
+    else
+        status.Text = string.format("ScaleHack: %d/%d", completed, #items)
+    end
+
+    if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
 end
 
 local function performTrowelAction(actionType)
@@ -493,87 +560,163 @@ local function performTrowelAction(actionType)
 
     task.spawn(function()
         local success, err = pcall(function()
+            local modeName = trowelModes[currentModeIndex]
+
+            if modeName == "ScaleHack" and (actionType == "Move" or actionType == "Rotate") then
+                performScaleHackAction(actionType)
+                return
+            end
+
             local char = player.Character
             local humanoid = char and char:FindFirstChildOfClass("Humanoid")
             if not humanoid then return end
 
-            local tool = char:FindFirstChild("TrowelTool")
-            local wasAutoEquipped = false
-
+            local tool, wasAutoEquipped = equipToolFast(char, humanoid, {"TrowelTool"})
             if not tool then
-                local backpack = player:FindFirstChild("Backpack")
-                if backpack then
-                    tool = backpack:FindFirstChild("TrowelTool")
-                    if tool then
-                        humanoid:EquipTool(tool)
-                        wasAutoEquipped = true
-                    end
-                end
+                status.Text = "Need TrowelTool!"
+                return
             end
 
-            if not tool or not tool:FindFirstChild("OperationRF") then
-                status.Text = "Need TrowelTool!"
+            local rf = tool:FindFirstChild("OperationRF")
+            if not rf then
+                status.Text = "Missing OperationRF!"
                 if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
                 return
             end
 
-            local rf = tool.OperationRF
-            local timeout = 0
-            while tool.Parent ~= char and timeout < 20 do
-                task.wait(0.05)
-                timeout = timeout + 1
-            end
-            task.wait(0.2)
-
-            local blocks = getNearbyBlocksForTrowel(TROWEL_SEARCH_RADIUS)
+            local blocks = getNearbyBlocksForTrowel(50, false)
             if #blocks == 0 then
                 status.Text = "No blocks nearby!"
                 if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
                 return
             end
 
-            local mode = (actionType == "Copy") and "Clone" or actionType
-            local successCount = 0
+            local totalBlocks = #blocks
 
-            for i, block in ipairs(blocks) do
-                if not isAlive then break end
-                if block and block.Parent and block.PrimaryPart then
-                    local oldCFrame = block.PrimaryPart.CFrame
-                    local newCFrame = oldCFrame
+            -- In ScaleHack mode, Copy clones all blocks twice (1 -> 3 -> 9 -> 27...)
+            -- then immediately scatters all new clones concurrently via ScalingTool.RF
+            if modeName == "ScaleHack" and actionType == "Copy" then
+                local sumPos = Vector3.new(0, 0, 0)
+                for _, b in ipairs(blocks) do
+                    sumPos = sumPos + b.PrimaryPart.Position
+                end
 
-                    if actionType == "Move" then
-                        newCFrame = oldCFrame + getRandomOffset(TROWEL_MOVE_RADIUS)
-                    elseif actionType == "Copy" then
-                        newCFrame = oldCFrame + getRandomOffset(TROWEL_MOVE_RADIUS)
-                    elseif actionType == "Rotate" then
-                        newCFrame = oldCFrame * CFrame.Angles(
-                            math.rad(math.random(0, 359)),
-                            math.rad(math.random(0, 359)),
-                            math.rad(math.random(0, 359))
-                        )
+                local oldCFrame = CFrame.new(sumPos / totalBlocks)
+                local allClones = {}
+
+                for clonePass = 1, 2 do
+                    if not isAlive then break end
+                    status.Text = string.format("Cloning pass %d/2 (%d)...", clonePass, totalBlocks)
+
+                    local passCFrame = oldCFrame * CFrame.new(
+                        math.random(-5, 5),
+                        math.random(1, 6),
+                        math.random(-5, 5)
+                    )
+
+                    for attempt = 1, 5 do
+                        if not isAlive then break end
+                        local ok, result = pcall(function()
+                            return rf:InvokeServer(blocks, oldCFrame, passCFrame, "Clone")
+                        end)
+                        if ok and type(result) == "table" and #result > 0 then
+                            for _, cloned in ipairs(result) do
+                                table.insert(allClones, cloned)
+                            end
+                            break
+                        end
+                        task.wait(0.1)
                     end
+                end
 
-                    status.Text = actionType .. "ing " .. i .. "/" .. #blocks .. "..."
+                if #allClones > 0 then
+                    task.wait()
+                    performScaleHackAction("Move", allClones)
+                else
+                    status.Text = "Copy Failed!"
+                    if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+                end
+                return
+            end
 
-                    local invokeSuccess = pcall(function()
-                        rf:InvokeServer({block}, oldCFrame, newCFrame, mode)
-                    end)
+            local numGroups = (modeName == "Instant (1)") and 1 or math.min(3, totalBlocks)
 
-                    if invokeSuccess then
-                        successCount = successCount + 1
-                    end
-
-                    task.wait(0.05)
+            if numGroups > 1 then
+                for i = totalBlocks, 2, -1 do
+                    local j = math.random(1, i)
+                    blocks[i], blocks[j] = blocks[j], blocks[i]
                 end
             end
 
-            if successCount > 0 then
-                status.Text = actionType .. " Success (" .. successCount .. ")!"
+            local groupSize = math.ceil(totalBlocks / numGroups)
+            local succeeded = 0
+            local groupIndex = 0
+            local passes = (actionType == "Copy") and 2 or 1
+
+            for startIdx = 1, totalBlocks, groupSize do
+                if not isAlive then break end
+                groupIndex = groupIndex + 1
+
+                local endIdx = math.min(startIdx + groupSize - 1, totalBlocks)
+                local group = {}
+                local sumPos = Vector3.new(0, 0, 0)
+
+                for i = startIdx, endIdx do
+                    local b = blocks[i]
+                    if b and b.PrimaryPart then
+                        table.insert(group, b)
+                        sumPos = sumPos + b.PrimaryPart.Position
+                    end
+                end
+
+                if #group > 0 then
+                    local oldCFrame = CFrame.new(sumPos / #group)
+
+                    for pass = 1, passes do
+                        if not isAlive then break end
+                        status.Text = string.format("%s %d/%d...", actionType, groupIndex, numGroups)
+
+                        local newCFrame = oldCFrame
+                        local opMode = actionType
+
+                        if actionType == "Move" then
+                            newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(0, 5), math.random(-5, 5))
+                        elseif actionType == "Copy" then
+                            newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(1, 6), math.random(-5, 5))
+                            opMode = "Clone"
+                        elseif actionType == "Rotate" then
+                            newCFrame = oldCFrame * CFrame.Angles(
+                                math.rad(math.random(0, 359)),
+                                math.rad(math.random(0, 359)),
+                                math.rad(math.random(0, 359))
+                            )
+                        end
+
+                        for attempt = 1, 5 do
+                            if not isAlive then break end
+                            local ok, result = pcall(function()
+                                return rf:InvokeServer(group, oldCFrame, newCFrame, opMode)
+                            end)
+                            if ok and type(result) == "table" and #result > 0 then
+                                succeeded = succeeded + #result
+                                break
+                            end
+                            task.wait(0.1)
+                        end
+                    end
+                end
+            end
+
+            if succeeded > 0 then
+                if actionType == "Copy" then
+                    status.Text = string.format("Copied +%d!", succeeded)
+                else
+                    status.Text = string.format("%s: %d/%d", actionType, succeeded, totalBlocks)
+                end
             else
                 status.Text = actionType .. " Failed!"
             end
 
-            task.wait(0.2)
             if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
         end)
 
@@ -628,6 +771,11 @@ local function onRotateClicked()
     performTrowelAction("Rotate")
 end
 
+local function onModeClicked()
+    currentModeIndex = (currentModeIndex % #trowelModes) + 1
+    modeBtn.Text = "Trowel: " .. trowelModes[currentModeIndex]
+end
+
 registerCleanup(spawnBtn.MouseButton1Click:Connect(onSpawnClicked))
 registerCleanup(randomBtn.MouseButton1Click:Connect(onRandomClicked))
 registerCleanup(scaleBtn.MouseButton1Click:Connect(onScaleClicked))
@@ -635,4 +783,5 @@ registerCleanup(paintBtn.MouseButton1Click:Connect(onPaintClicked))
 registerCleanup(moveBtn.MouseButton1Click:Connect(onMoveClicked))
 registerCleanup(copyBtn.MouseButton1Click:Connect(onCopyClicked))
 registerCleanup(rotateBtn.MouseButton1Click:Connect(onRotateClicked))
+registerCleanup(modeBtn.MouseButton1Click:Connect(onModeClicked))
 registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
