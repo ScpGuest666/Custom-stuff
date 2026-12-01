@@ -1,0 +1,475 @@
+-- ============================================================================
+-- PREVIOUS SCRIPT INSTANCE KILL SWITCH
+-- ============================================================================
+local getgenv = getgenv or function() return _G end
+local genv = getgenv()
+
+-- Kill and clean up the previous instance if it is already running
+if genv.MyScript_Cleanup and type(genv.MyScript_Cleanup) == "function" then
+    pcall(genv.MyScript_Cleanup)
+    genv.MyScript_Cleanup = nil
+end
+
+-- Cleanup manager for tracking UI, connections, threads, and loops
+local cleanupTasks = {}
+local isAlive = true -- Use this boolean flag to break any future 'while' loops
+
+local function registerCleanup(item)
+    table.insert(cleanupTasks, item)
+    return item
+end
+
+local function cleanup()
+    isAlive = false
+
+    for _, item in ipairs(cleanupTasks) do
+        pcall(function()
+            if typeof(item) == "RBXScriptConnection" then
+                item:Disconnect()
+            elseif typeof(item) == "Instance" then
+                item:Destroy()
+            elseif type(item) == "thread" then
+                task.cancel(item)
+            elseif type(item) == "function" then
+                item()
+            end
+        end)
+    end
+    table.clear(cleanupTasks)
+
+    if genv.MyScript_Cleanup == cleanup then
+        genv.MyScript_Cleanup = nil
+    end
+end
+
+-- Store this instance's cleanup function globally
+genv.MyScript_Cleanup = cleanup
+
+-- ============================================================================
+-- MAIN SCRIPT SETUP
+-- ============================================================================
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+-- Determine the best parent for the GUI
+local guiParent
+if type(gethui) == "function" then
+    guiParent = gethui()
+else
+    local success = pcall(function()
+        return game:GetService("CoreGui").Name
+    end)
+    if success then
+        guiParent = game:GetService("CoreGui")
+    else
+        guiParent = player:WaitForChild("PlayerGui")
+    end
+end
+
+-- Create ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "Gui_" .. math.random(10000, 99999)
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 2147483647
+screenGui.IgnoreGuiInset = true
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+screenGui.Parent = guiParent
+
+registerCleanup(screenGui)
+
+-- Main draggable frame (150x75)
+local mainFrame = Instance.new("Frame")
+mainFrame.Parent = screenGui
+mainFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+mainFrame.Size = UDim2.new(0, 150, 0, 75)
+mainFrame.Position = UDim2.new(0.3, 0, 0.5, -38)
+mainFrame.Draggable = true
+mainFrame.Active = true
+
+-- Status label (150x23)
+local status = Instance.new("TextLabel")
+status.Parent = mainFrame
+status.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+status.Size = UDim2.new(0, 150, 0, 23)
+status.Position = UDim2.new(0, 0, 0, -23)
+status.Text = "Status: Off"
+status.TextColor3 = Color3.fromRGB(200, 200, 200)
+status.TextScaled = true
+
+-- Helper to create a proper TextButton
+local function createButton(name, text, x, y, width, height)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Parent = mainFrame
+    btn.Text = text
+    btn.Size = UDim2.new(0, width, 0, height)
+    btn.Position = UDim2.new(0, x, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true
+    btn.AutoButtonColor = true
+    btn.BorderSizePixel = 0
+    return btn
+end
+
+-- Replace On/Off buttons with Match and Scale buttons
+local matchBtn = createButton("MatchBtn", "Match", 8, 15, 60, 23)
+local scaleBtn = createButton("ScaleBtn", "Scale", 82, 15, 60, 23)
+local destroyBtn = createButton("DestroyBtn", "Destroy", 15, 45, 120, 23)
+
+-- ============================================================================
+-- STATE & HIGHLIGHT MANAGEMENT
+-- ============================================================================
+local matchEnabled = false
+local scaleEnabled = false
+local isScaling = false
+
+local highlightedBlock = nil
+local currentHighlight = nil
+
+local OFF_COLOR = Color3.fromRGB(80, 80, 80)
+local MATCH_ON_COLOR = Color3.fromRGB(0, 170, 110)
+local SCALE_ON_COLOR = Color3.fromRGB(220, 130, 0)
+
+local function clearHighlight()
+    if currentHighlight then
+        pcall(function() currentHighlight:Destroy() end)
+        currentHighlight = nil
+    end
+    highlightedBlock = nil
+end
+
+registerCleanup(clearHighlight)
+
+local function updateUI()
+    matchBtn.BackgroundColor3 = matchEnabled and MATCH_ON_COLOR or OFF_COLOR
+    scaleBtn.BackgroundColor3 = scaleEnabled and SCALE_ON_COLOR or OFF_COLOR
+
+    if matchEnabled then
+        status.Text = "Mode: Match"
+        status.TextColor3 = Color3.fromRGB(0, 255, 170)
+    elseif scaleEnabled then
+        status.Text = "Mode: Scale"
+        status.TextColor3 = Color3.fromRGB(255, 175, 50)
+    else
+        status.Text = "Status: Off"
+        status.TextColor3 = Color3.fromRGB(200, 200, 200)
+    end
+end
+
+local function toggleMatch()
+    matchEnabled = not matchEnabled
+    if matchEnabled then
+        scaleEnabled = false
+    end
+    updateUI()
+end
+
+local function toggleScale()
+    scaleEnabled = not scaleEnabled
+    if scaleEnabled then
+        matchEnabled = false
+    end
+    updateUI()
+end
+
+-- ============================================================================
+-- BLOCK HELPERS & MATCHING SCALE LOGIC
+-- ============================================================================
+local function getOwnedBlocksFolder()
+    local blocksRoot = workspace:FindFirstChild("Blocks")
+    if not blocksRoot then return nil end
+
+    local ownerName = player.Name
+    pcall(function()
+        if player.Settings.ShareBlocks.Value and player.Team and player.Team.TeamLeader then
+            ownerName = player.Team.TeamLeader.Value
+        end
+    end)
+
+    return blocksRoot:FindFirstChild(ownerName)
+end
+
+local function getBlockFromPart(inst)
+    if not inst then return nil end
+    local blocksRoot = workspace:FindFirstChild("Blocks")
+    if not blocksRoot then return nil end
+
+    local current = inst
+    while current and current ~= workspace do
+        if current:IsA("Model") and current.Parent and current.Parent.Parent == blocksRoot and current.PrimaryPart then
+            return current
+        end
+        current = current.Parent
+    end
+    return nil
+end
+
+local function getWorldYHalfExtent(cf, size)
+    return 0.5 * (
+        math.abs(cf.RightVector.Y) * size.X +
+        math.abs(cf.UpVector.Y) * size.Y +
+        math.abs(cf.LookVector.Y) * size.Z
+    )
+end
+
+local function highlightBlock(block)
+    if not block or not block.Parent or not block.PrimaryPart then return end
+
+    -- Remove any previous highlight first so only one exists
+    clearHighlight()
+
+    local hl = Instance.new("Highlight")
+    hl.Name = "MatchHighlight"
+    hl.Adornee = block
+    hl.FillColor = Color3.fromRGB(0, 255, 170)
+    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+    hl.FillTransparency = 0.5
+    hl.OutlineTransparency = 0
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Parent = block
+
+    currentHighlight = hl
+    highlightedBlock = block
+
+    status.Text = "Matched: " .. block.Name
+    status.TextColor3 = Color3.fromRGB(0, 255, 170)
+end
+
+local function scaleBlockToMatch(targetBlock)
+    if isScaling then return end
+
+    if not highlightedBlock or not highlightedBlock.Parent or not highlightedBlock.PrimaryPart then
+        status.Text = "No block matched!"
+        status.TextColor3 = Color3.fromRGB(255, 80, 80)
+        return
+    end
+
+    if targetBlock == highlightedBlock then
+        status.Text = "Pick another block!"
+        status.TextColor3 = Color3.fromRGB(255, 200, 0)
+        return
+    end
+
+    local ownedFolder = getOwnedBlocksFolder()
+    if not ownedFolder or targetBlock.Parent ~= ownedFolder then
+        status.Text = "Not your block!"
+        status.TextColor3 = Color3.fromRGB(255, 80, 80)
+        return
+    end
+
+    isScaling = true
+
+    task.spawn(function()
+        local handles = nil
+        local wasAutoEquipped = false
+        local humanoid = nil
+
+        local success, err = pcall(function()
+            local char = player.Character
+            humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            if not char or not humanoid then return end
+
+            local tool = char:FindFirstChild("ScalingTool") or char:FindFirstChild("ScaleTool")
+            if not tool then
+                local backpack = player:FindFirstChild("Backpack")
+                if backpack then
+                    tool = backpack:FindFirstChild("ScalingTool") or backpack:FindFirstChild("ScaleTool")
+                    if tool then
+                        humanoid:EquipTool(tool)
+                        wasAutoEquipped = true
+                    end
+                end
+            end
+
+            if not tool or not tool:FindFirstChild("RF") then
+                status.Text = "Need ScalingTool!"
+                status.TextColor3 = Color3.fromRGB(255, 80, 80)
+                return
+            end
+
+            local rf = tool:FindFirstChild("RF")
+
+            local timeout = 0
+            while tool.Parent ~= char and timeout < 20 and isAlive do
+                task.wait(0.05)
+                timeout = timeout + 1
+            end
+            if not isAlive then return end
+            task.wait(0.2)
+
+            local refPart = highlightedBlock.PrimaryPart
+            local targetPart = targetBlock.PrimaryPart
+            if not refPart or not targetPart then return end
+
+            local refCF = refPart.CFrame
+            local refSize = refPart.Size
+            local targetCF = targetPart.CFrame
+            local targetSize = targetPart.Size
+
+            -- Match X and Z center of highlighted block; handle Y axis above or below
+            local refHalfY = getWorldYHalfExtent(refCF, refSize)
+            local targetHalfY = getWorldYHalfExtent(targetCF, targetSize)
+
+            local refTop = refCF.Position.Y + refHalfY
+            local refBottom = refCF.Position.Y - refHalfY
+            local targetTop = targetCF.Position.Y + targetHalfY
+            local targetBottom = targetCF.Position.Y - targetHalfY
+
+            local newY
+            if math.abs(targetBottom - refTop) <= 0.25 then
+                -- Resting directly on top of the highlighted block -> sit flush above
+                newY = refTop + refHalfY
+            elseif math.abs(targetTop - refBottom) <= 0.25 then
+                -- Directly underneath the highlighted block -> sit flush below
+                newY = refBottom - refHalfY
+            else
+                -- Keep current Y height (above or below) while centering X and Z
+                newY = targetCF.Position.Y
+            end
+
+            local newSize = refSize
+            local newPos = Vector3.new(refCF.Position.X, newY, refCF.Position.Z)
+            local refRotation = refCF - refCF.Position
+            local newCFrame = CFrame.new(newPos) * refRotation
+
+            status.Text = "Scaling..."
+            status.TextColor3 = Color3.fromRGB(255, 175, 50)
+
+            handles = Instance.new("Handles")
+            handles.Style = Enum.HandlesStyle.Resize
+            handles.Color3 = Color3.fromRGB(172, 78, 1)
+            handles.Parent = player:WaitForChild("PlayerGui")
+            handles.Adornee = targetPart
+            task.wait(0.05)
+
+            targetPart:BreakJoints()
+            targetPart.Anchored = true
+            task.wait()
+            targetPart.CFrame = newCFrame
+            targetPart.Size = newSize
+
+            pcall(function()
+                rf:InvokeServer(targetBlock, newSize, newCFrame)
+            end)
+
+            status.Text = "Scaled to match!"
+            status.TextColor3 = Color3.fromRGB(0, 255, 0)
+            task.wait(0.1)
+        end)
+
+        if handles then
+            pcall(function() handles:Destroy() end)
+        end
+        if wasAutoEquipped and humanoid then
+            pcall(function() humanoid:UnequipTools() end)
+        end
+
+        if not success then
+            warn("Scale error:", err)
+            status.Text = "Error scaling!"
+            status.TextColor3 = Color3.fromRGB(255, 80, 80)
+        end
+
+        isScaling = false
+    end)
+end
+
+-- ============================================================================
+-- DOUBLE-TAP DETECTION (MOUSE & TOUCH)
+-- ============================================================================
+local DOUBLE_TAP_MAX_TIME = 0.4
+local DOUBLE_TAP_MIN_TIME = 0.05
+local DOUBLE_TAP_MAX_DIST = 40
+
+local lastTapTime = 0
+local lastTapType = nil
+local lastTapPos = nil
+local lastTapBlock = nil
+local activeTouches = {}
+
+local function raycastBlockAt(screenPos)
+    local camera = workspace.CurrentCamera
+    if not camera then return nil end
+
+    local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    if player.Character then
+        params.FilterDescendantsInstances = {player.Character}
+    end
+
+    local result = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+    return result and getBlockFromPart(result.Instance) or nil
+end
+
+local function onBlockDoubleTapped(block)
+    if matchEnabled then
+        highlightBlock(block)
+    elseif scaleEnabled then
+        scaleBlockToMatch(block)
+    end
+end
+
+local function handleTap(screenPos, tapType)
+    if not isAlive or (not matchEnabled and not scaleEnabled) then return end
+
+    local hitBlock = raycastBlockAt(screenPos)
+    local now = os.clock()
+    local dt = now - lastTapTime
+    local pos2D = Vector2.new(screenPos.X, screenPos.Y)
+
+    if tapType == lastTapType
+        and dt > DOUBLE_TAP_MIN_TIME
+        and dt <= DOUBLE_TAP_MAX_TIME
+        and lastTapPos
+        and (pos2D - lastTapPos).Magnitude <= DOUBLE_TAP_MAX_DIST
+        and hitBlock
+        and hitBlock == lastTapBlock
+    then
+        lastTapTime = 0
+        lastTapPos = nil
+        lastTapBlock = nil
+        onBlockDoubleTapped(hitBlock)
+        return
+    end
+
+    lastTapTime = now
+    lastTapType = tapType
+    lastTapPos = pos2D
+    lastTapBlock = hitBlock
+end
+
+registerCleanup(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        handleTap(input.Position, "Mouse")
+    elseif input.UserInputType == Enum.UserInputType.Touch then
+        activeTouches[input] = {
+            pos = input.Position,
+            time = os.clock()
+        }
+    end
+end))
+
+registerCleanup(UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        local startData = activeTouches[input]
+        activeTouches[input] = nil
+        if startData then
+            local moved = (Vector2.new(input.Position.X, input.Position.Y) - Vector2.new(startData.pos.X, startData.pos.Y)).Magnitude
+            local held = os.clock() - startData.time
+            if moved <= 25 and held <= 0.35 then
+                handleTap(input.Position, "Touch")
+            end
+        end
+    end
+end))
+
+-- Connect clicks and register event connections
+registerCleanup(matchBtn.MouseButton1Click:Connect(toggleMatch))
+registerCleanup(scaleBtn.MouseButton1Click:Connect(toggleScale))
+registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
