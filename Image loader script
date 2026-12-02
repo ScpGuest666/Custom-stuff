@@ -382,14 +382,14 @@ statusLabel.Font = Enum.Font.Gotham
 -- ============================================================================
 
 local imageContainer = nil 
-local partPool = {} -- Reusable Part pool for fast frame-by-frame spawning
+local partPool = {}
 local previewPart = nil
 local previewSelectionBox = nil
-local activeSelectionBoxes = {} -- Stores the rainbow outlines for filtered blocks
-local boxIndexMap = {} -- Maps SelectionBox -> index in activeSelectionBoxes
-local outlineBoxMap = {} -- Maps outline Part -> its SelectionBox
-local filledOutlines = {} -- Tracks which outline Parts are already filled
-local originalTransparencies = {} -- Stores original ghost block transparencies while Build is ON
+local activeSelectionBoxes = {}
+local boxIndexMap = {}
+local outlineBoxMap = {}
+local filledOutlines = {}
+local originalTransparencies = {}
 
 local isSpawning = false
 local spawnToken = 0
@@ -416,10 +416,11 @@ local bgModeIndex = 1
 local pickedColor = nil
 local currentRotation = 0 
 local cachedGrid = nil 
-local parsedCache = {} -- Cache for downloaded/parsed frame sets
-local activeDataset = nil -- Currently active parsed frame set
+local parsedCache = {}
+local activeDataset = nil
 local currentFrameIndex = 1
 local totalFrames = 0
+local activeRangeLabel = nil
 
 local cachedStartPos = nil 
 local ghostPart = nil 
@@ -432,15 +433,16 @@ local copiedBlock = nil
 -- Match (BG Block Chain) State
 local matchConnection = nil
 local matchedBaseBlock = nil
-local matchedChain = {} -- Array of { block = Model, frameNum = number }
-local matchedBlockSet = {} -- Set [Model] = true
-local matchedFrameToBlock = {} -- Map [frameNum] = Model
-local matchedVisuals = {} -- Array of Highlight & BillboardGui instances
-local origBGColors = {} -- Map [Model] = { [BasePart] = Color3 } for local preview restore
+local matchedChain = {}
+local matchedBlockSet = {}
+local matchedFrameToBlock = {}
+local matchedVisuals = {}
+local origBGColors = {}
 
-local BUILD_RADIUS = math.huge -- Unlimited radius (as far as server allows)
+local BUILD_RADIUS = math.huge
 local CELL_SIZE = 8
-local BATCH_SIZE = 20
+local CHUNK_SIZE = 200
+local FRAMES_AT_ONCE = 10
 local VIDEO_FPS = 10
 local MAX_CACHED_GRIDS = 20
 
@@ -503,7 +505,7 @@ local function decodeRLE64ToGrid(frameData, bgModeKey)
     elseif bgModeKey == "SkipWhite" then
         includeBg = not isWhiteBg
         includeFg = isWhiteBg
-    else -- KeepAll
+    else
         includeBg = true
         includeFg = true
     end
@@ -580,7 +582,8 @@ end)
 
 local function setStatus(text, color)
     if totalFrames > 0 then
-        statusLabel.Text = "[" .. currentFrameIndex .. "/" .. totalFrames .. "] " .. text
+        local tag = activeRangeLabel or tostring(currentFrameIndex)
+        statusLabel.Text = "[" .. tag .. "/" .. totalFrames .. "] " .. text
     else
         statusLabel.Text = text
     end
@@ -667,6 +670,7 @@ end
 
 local function stopBuilding(reason)
     isBuilding = false
+    activeRangeLabel = nil
     buildButton.Text = "Build"
     buildButton.BackgroundColor3 = Color3.fromRGB(0, 90, 160)
     setBuildGhostTransparency(false)
@@ -1429,9 +1433,33 @@ local function removeEntryFromSpatialGrid(entry)
     entry.cells = {}
 end
 
-local function addBlockToSpatialGrid(spatialGrid, blockModel, targetY, targetHalfY, isUnfinished)
+local function insertBlockEntryIntoSpatialGrid(spatialGrid, entry)
+    local minCX = math.floor(entry.x1 / CELL_SIZE)
+    local maxCX = math.floor(entry.x2 / CELL_SIZE)
+    local minCZ = math.floor(entry.z1 / CELL_SIZE)
+    local maxCZ = math.floor(entry.z2 / CELL_SIZE)
+
+    for cx = minCX, maxCX do
+        local col = spatialGrid[cx]
+        if not col then
+            col = {}
+            spatialGrid[cx] = col
+        end
+        for cz = minCZ, maxCZ do
+            local cell = col[cz]
+            if not cell then
+                cell = {}
+                col[cz] = cell
+            end
+            table.insert(cell, entry)
+            table.insert(entry.cells, cell)
+        end
+    end
+end
+
+local function makeSpatialEntryForLayer(blockModel, targetY, targetHalfY, isUnfinished)
     if not blockModel or not blockModel:IsA("Model") or not blockModel.PrimaryPart then return nil end
-    if matchedBlockSet[blockModel] then return nil end -- Ignore BG blocks when scanning for occupied outlines
+    if matchedBlockSet[blockModel] then return nil end
 
     local cf = blockModel.PrimaryPart.CFrame
     local worldSizeX, worldSizeY, worldSizeZ = getWorldSize(blockModel)
@@ -1445,7 +1473,7 @@ local function addBlockToSpatialGrid(spatialGrid, blockModel, targetY, targetHal
     local requiredOverlapY = math.max(0.05, math.min(targetHalfY, halfY) * 0.5)
 
     if overlapY > requiredOverlapY then
-        local entry = {
+        return {
             block = blockModel,
             cx = bPos.X,
             cz = bPos.Z,
@@ -1459,32 +1487,82 @@ local function addBlockToSpatialGrid(spatialGrid, blockModel, targetY, targetHal
             isUnfinished = isUnfinished or false,
             cells = {}
         }
+    end
+    return nil
+end
 
-        local minCX = math.floor(entry.x1 / CELL_SIZE)
-        local maxCX = math.floor(entry.x2 / CELL_SIZE)
-        local minCZ = math.floor(entry.z1 / CELL_SIZE)
-        local maxCZ = math.floor(entry.z2 / CELL_SIZE)
+local function addBlockToSpatialGrid(spatialGrid, blockModel, targetY, targetHalfY, isUnfinished)
+    local entry = makeSpatialEntryForLayer(blockModel, targetY, targetHalfY, isUnfinished)
+    if entry then
+        insertBlockEntryIntoSpatialGrid(spatialGrid, entry)
+    end
+    return entry
+end
 
-        for cx = minCX, maxCX do
-            local col = spatialGrid[cx]
-            if not col then
-                col = {}
-                spatialGrid[cx] = col
+local function buildAllLayerSpatialGrids(initFolder, layerTargetYs, targetHalfY)
+    local layerGrids = {}
+    local yBuckets = {}
+
+    for cIdx, ty in ipairs(layerTargetYs) do
+        layerGrids[cIdx] = {}
+        local minB = math.floor(ty - targetHalfY - 4)
+        local maxB = math.floor(ty + targetHalfY + 4)
+        for yb = minB, maxB do
+            local bucket = yBuckets[yb]
+            if not bucket then
+                bucket = {}
+                yBuckets[yb] = bucket
             end
-            for cz = minCZ, maxCZ do
-                local cell = col[cz]
-                if not cell then
-                    cell = {}
-                    col[cz] = cell
+            table.insert(bucket, cIdx)
+        end
+    end
+
+    local allBlocks = initFolder:GetChildren()
+    for i = 1, #allBlocks do
+        if not isBuilding then return nil end
+        local b = allBlocks[i]
+        if not matchedBlockSet[b] and b:IsA("Model") and b.PrimaryPart then
+            local bPos = b.PrimaryPart.Position
+            local yb = math.floor(bPos.Y)
+            local candidateLayers = yBuckets[yb]
+            if candidateLayers then
+                local worldSizeX, worldSizeY, worldSizeZ = getWorldSize(b)
+                local halfX = worldSizeX / 2
+                local halfY = worldSizeY / 2
+                local halfZ = worldSizeZ / 2
+                local requiredOverlapY = math.max(0.05, math.min(targetHalfY, halfY) * 0.5)
+                local bColor = b.PrimaryPart.Color
+
+                for _, cIdx in ipairs(candidateLayers) do
+                    local ty = layerTargetYs[cIdx]
+                    local overlapY = math.min(bPos.Y + halfY, ty + targetHalfY) - math.max(bPos.Y - halfY, ty - targetHalfY)
+                    if overlapY > requiredOverlapY then
+                        local entry = {
+                            block = b,
+                            cx = bPos.X,
+                            cz = bPos.Z,
+                            worldSizeX = worldSizeX,
+                            worldSizeZ = worldSizeZ,
+                            color = bColor,
+                            x1 = bPos.X - halfX,
+                            x2 = bPos.X + halfX,
+                            z1 = bPos.Z - halfZ,
+                            z2 = bPos.Z + halfZ,
+                            isUnfinished = false,
+                            cells = {}
+                        }
+                        insertBlockEntryIntoSpatialGrid(layerGrids[cIdx], entry)
+                    end
                 end
-                table.insert(cell, entry)
-                table.insert(entry.cells, cell)
             end
         end
 
-        return entry
+        if i % 350 == 0 then
+            RunService.Heartbeat:Wait()
+        end
     end
-    return nil
+
+    return layerGrids
 end
 
 local function findUnfinishedBlockForOutline(spatialGrid, outlinePart, templateBlock, tWorldSizeX, tWorldSizeZ, tColor)
@@ -1606,7 +1684,6 @@ local function addMatchedBlockVisual(blockModel, frameNum, isBase)
     local wx, _, wz = getWorldSize(blockModel)
     local bbStuds = math.clamp(math.min(wx, wz) * 0.4, 3, 24)
 
-    -- Scale-based BillboardGui grows/shrinks dynamically with camera distance
     local bb = Instance.new("BillboardGui")
     bb.Name = "MatchFrameBillboard"
     bb.Adornee = blockModel.PrimaryPart
@@ -1633,7 +1710,6 @@ local function buildMatchedChainFromBlock(baseBlock, playerFolder)
     clearMatchedChain()
     if not baseBlock or not baseBlock.Parent or not baseBlock.PrimaryPart then return end
 
-    -- Try ensuring dataset is loaded if textBox has input so totalFrames is known
     if not activeDataset and not textBox.Text:match("^%s*$") then
         ensureActiveDataset()
     end
@@ -1656,7 +1732,6 @@ local function buildMatchedChainFromBlock(baseBlock, playerFolder)
         matchedFrameToBlock[frameNum] = curBlock
         addMatchedBlockVisual(curBlock, frameNum, offset == 0)
 
-        -- Search upward along +Y for the lowest block with matching dimensions & X/Z center
         local curPos = curBlock.PrimaryPart.Position
         local curWX, curWY, curWZ = getWorldSize(curBlock)
 
@@ -1722,7 +1797,6 @@ local function matchOwnedBGBlockAtCursor()
     end
 
     if blockModel and blockModel:IsA("Model") and blockModel.PrimaryPart then
-        -- Double tapping an already highlighted BG block undoes the highlight
         if matchedBlockSet[blockModel] then
             clearMatchedChain()
             setStatus("Match highlight cleared!", Color3.fromRGB(255, 255, 255))
@@ -1979,7 +2053,7 @@ matchBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================================================
--- SPAWN HELPER (WITH Y OFFSET & LOCAL BG PAINTING)
+-- SPAWN HELPER (SINGLE FRAME & MULTI-FRAME GROUP)
 -- ============================================================================
 
 local function getPooledPart(index)
@@ -1996,7 +2070,121 @@ local function getPooledPart(index)
     return part
 end
 
-local function spawnImage(fastMode, yOffset)
+local function meshGridIntoPooledParts(gridData, startPos, yOffset, blockSize, tolerance, snap, startIndex, makeTransparent, onPartCreated)
+    local grid = gridData.grid
+    local minX, maxX, minY, maxY = gridData.minX, gridData.maxX, gridData.minY, gridData.maxY
+    local visited = {}
+    local partsCount = startIndex
+
+    for y = minY, maxY do
+        for x = minX, maxX do
+            if grid[y] and grid[y][x] and not (visited[y] and visited[y][x]) then
+                local rawColor = grid[y][x]
+
+                local r = snapValue(rawColor[1], snap)
+                local g = snapValue(rawColor[2], snap)
+                local b = snapValue(rawColor[3], snap)
+                local a = rawColor[4]
+
+                local color = {r, g, b, a}
+                local finalColor = Color3.fromRGB(r, g, b)
+
+                local width, height = 1, 1
+
+                while (x + width <= maxX) and grid[y][x+width] and not (visited[y] and visited[y][x+width]) do
+                    local nextRaw = grid[y][x+width]
+                    local nextColor = {
+                        snapValue(nextRaw[1], snap),
+                        snapValue(nextRaw[2], snap),
+                        snapValue(nextRaw[3], snap),
+                        nextRaw[4]
+                    }
+
+                    if areRawColorsSimilar(color, nextColor, tolerance) then
+                        width = width + 1
+                    else break end
+                end
+
+                local canExtend = true
+                while (y + height <= maxY) and canExtend do
+                    for k = 0, width - 1 do
+                        local nextY = y + height
+                        local nextX = x + k
+                        if not grid[nextY] or not grid[nextY][nextX] or (visited[nextY] and visited[nextY][nextX]) then
+                            canExtend = false
+                            break
+                        end
+                        local nextRaw = grid[nextY][nextX]
+                        local nextColor = {
+                            snapValue(nextRaw[1], snap),
+                            snapValue(nextRaw[2], snap),
+                            snapValue(nextRaw[3], snap),
+                            nextRaw[4]
+                        }
+                        if not areRawColorsSimilar(color, nextColor, tolerance) then
+                            canExtend = false
+                            break
+                        end
+                    end
+                    if canExtend then height = height + 1 end
+                end
+
+                for dy = 0, height - 1 do
+                    if not visited[y+dy] then visited[y+dy] = {} end
+                    for dx = 0, width - 1 do visited[y+dy][x+dx] = true end
+                end
+
+                local sizeX = width * blockSize
+                local sizeZ = height * blockSize
+
+                local relCenterX = (x + (width - 1) / 2) - maxX
+                local relCenterZ = (y + (height - 1) / 2) - maxY
+                local centerX = relCenterX * blockSize
+                local centerZ = relCenterZ * blockSize
+
+                local finalX, finalZ
+                if currentRotation == 0 then
+                    finalX, finalZ = centerX, centerZ
+                elseif currentRotation == 1 then
+                    finalX, finalZ = -centerZ, centerX
+                    sizeX, sizeZ = sizeZ, sizeX
+                elseif currentRotation == 2 then
+                    finalX, finalZ = -centerX, -centerZ
+                elseif currentRotation == 3 then
+                    finalX, finalZ = centerZ, -centerX
+                    sizeX, sizeZ = sizeZ, sizeX
+                end
+
+                local finalPos = startPos + Vector3.new(finalX, yOffset, finalZ)
+
+                partsCount = partsCount + 1
+                local part = getPooledPart(partsCount)
+                part.CastShadow = useShadows
+                part.Color = finalColor
+                local origT = a and (1 - (a / 255)) or 0
+                if makeTransparent then
+                    originalTransparencies[part] = origT
+                    part.Transparency = math.max(origT, 0.75)
+                else
+                    part.Transparency = origT
+                end
+                part.Size = Vector3.new(sizeX, 0.5, sizeZ)
+                part.Position = finalPos
+                if part.Parent ~= imageContainer then
+                    part.Parent = imageContainer
+                end
+
+                if onPartCreated then
+                    onPartCreated(part)
+                end
+            end
+        end
+    end
+
+    return partsCount
+end
+
+local function spawnImage(fastMode, yOffset, skipLocalBGPaint)
     if isClearing then return end
     if not fastMode and isBuilding then
         stopBuilding()
@@ -2041,10 +2229,11 @@ local function spawnImage(fastMode, yOffset)
         if not isSpawning or spawnToken ~= myToken then return end
     end
 
-    -- Locally paint matching BG block during Spawn / Play if Match is active
-    local targetBGBlock = matchedFrameToBlock[currentFrameIndex] or matchedBaseBlock
-    if targetBGBlock and targetBGBlock.Parent and cachedGrid.bgColor then
-        paintBGBlockLocally(targetBGBlock, cachedGrid.bgColor)
+    if not skipLocalBGPaint then
+        local targetBGBlock = matchedFrameToBlock[currentFrameIndex] or matchedBaseBlock
+        if targetBGBlock and targetBGBlock.Parent and cachedGrid.bgColor then
+            paintBGBlockLocally(targetBGBlock, cachedGrid.bgColor)
+        end
     end
 
     local blockSize, _ = getSettings()
@@ -2063,112 +2252,7 @@ local function spawnImage(fastMode, yOffset)
         end
     end
 
-    local grid = cachedGrid.grid
-    local minX, maxX, minY, maxY = cachedGrid.minX, cachedGrid.maxX, cachedGrid.minY, cachedGrid.maxY
-    local visited = {}
-    local partsCount = 0
-
-    for y = minY, maxY do
-        for x = minX, maxX do
-            if not isSpawning or spawnToken ~= myToken then return end
-            
-            if grid[y] and grid[y][x] and not (visited[y] and visited[y][x]) then
-                local rawColor = grid[y][x]
-                
-                local r = snapValue(rawColor[1], snap)
-                local g = snapValue(rawColor[2], snap)
-                local b = snapValue(rawColor[3], snap)
-                local a = rawColor[4]
-                
-                local color = {r, g, b, a}
-                local finalColor = Color3.fromRGB(r, g, b)
-                
-                local width, height = 1, 1
-                
-                while (x + width <= maxX) and grid[y][x+width] and not (visited[y] and visited[y][x+width]) do
-                    local nextRaw = grid[y][x+width]
-                    local nextColor = {
-                        snapValue(nextRaw[1], snap),
-                        snapValue(nextRaw[2], snap),
-                        snapValue(nextRaw[3], snap),
-                        nextRaw[4]
-                    }
-                    
-                    if areRawColorsSimilar(color, nextColor, tolerance) then
-                        width = width + 1
-                    else break end
-                end
-                
-                local canExtend = true
-                while (y + height <= maxY) and canExtend do
-                    for k = 0, width - 1 do
-                        local nextY = y + height
-                        local nextX = x + k
-                        if not grid[nextY] or not grid[nextY][nextX] or (visited[nextY] and visited[nextY][nextX]) then
-                            canExtend = false
-                            break
-                        end
-                        local nextRaw = grid[nextY][nextX]
-                        local nextColor = {
-                            snapValue(nextRaw[1], snap),
-                            snapValue(nextRaw[2], snap),
-                            snapValue(nextRaw[3], snap),
-                            nextRaw[4]
-                        }
-                        if not areRawColorsSimilar(color, nextColor, tolerance) then
-                            canExtend = false
-                            break
-                        end
-                    end
-                    if canExtend then height = height + 1 end
-                end
-                
-                for dy = 0, height - 1 do
-                    if not visited[y+dy] then visited[y+dy] = {} end
-                    for dx = 0, width - 1 do visited[y+dy][x+dx] = true end
-                end
-                
-                local sizeX = width * blockSize
-                local sizeZ = height * blockSize
-                
-                local relCenterX = (x + (width - 1) / 2) - maxX
-                local relCenterZ = (y + (height - 1) / 2) - maxY
-                local centerX = relCenterX * blockSize
-                local centerZ = relCenterZ * blockSize
-                
-                local finalX, finalZ
-                if currentRotation == 0 then
-                    finalX, finalZ = centerX, centerZ
-                elseif currentRotation == 1 then 
-                    finalX, finalZ = -centerZ, centerX
-                    sizeX, sizeZ = sizeZ, sizeX 
-                elseif currentRotation == 2 then 
-                    finalX, finalZ = -centerX, -centerZ
-                elseif currentRotation == 3 then 
-                    finalX, finalZ = centerZ, -centerX
-                    sizeX, sizeZ = sizeZ, sizeX 
-                end
-                
-                local finalPos = startPos + Vector3.new(finalX, extraY, finalZ)
-
-                partsCount = partsCount + 1
-                local part = getPooledPart(partsCount)
-                part.CastShadow = useShadows
-                part.Color = finalColor
-                part.Transparency = a and (1 - (a / 255)) or 0
-                part.Size = Vector3.new(sizeX, 0.5, sizeZ)
-                part.Position = finalPos
-                if part.Parent ~= imageContainer then
-                    part.Parent = imageContainer
-                end
-                
-                if not fastMode and partsCount % 400 == 0 then
-                    setStatus("Meshing: " .. partsCount)
-                    RunService.Heartbeat:Wait()
-                end
-            end
-        end
-    end
+    local partsCount = meshGridIntoPooledParts(cachedGrid, startPos, extraY, blockSize, tolerance, snap, 0, false, nil)
 
     for i = partsCount + 1, #partPool do
         if partPool[i].Parent ~= nil then
@@ -2182,7 +2266,7 @@ local function spawnImage(fastMode, yOffset)
 end
 
 -- ============================================================================
--- BUILD LOGIC (UNLIMITED RADIUS, AUTOMATED MULTI-FRAME ON MATCHED BG STACK)
+-- FAST SCALEHACK BUILD LOGIC (10 FRAMES AT ONCE + CONCURRENT/DOUBLING)
 -- ============================================================================
 
 local function findTool(char, backpack, names)
@@ -2193,69 +2277,43 @@ local function findTool(char, backpack, names)
     return nil
 end
 
-local function equipToolAndWait(humanoid, char, backpack, names)
-    local tool = findTool(char, backpack, names)
-    if not tool then return nil end
-
-    if tool.Parent ~= char then
-        humanoid:EquipTool(tool)
-        local timeout = 0
-        while tool.Parent ~= char and timeout < 25 do
-            task.wait(0.04)
-            timeout = timeout + 1
+local function equipToolFast(char, humanoid, backpack, names)
+    for _, name in ipairs(names) do
+        local existing = char and char:FindFirstChild(name)
+        if existing then
+            return existing
         end
-        task.wait(0.05)
     end
 
-    if tool.Parent == char then
-        return tool
+    if not backpack then return nil end
+    for _, name in ipairs(names) do
+        local found = backpack:FindFirstChild(name)
+        if found then
+            humanoid:EquipTool(found)
+            local timeout = 0
+            while found.Parent ~= char and timeout < 20 do
+                task.wait()
+                timeout = timeout + 1
+            end
+            task.wait()
+            if found.Parent == char then
+                return found
+            end
+        end
     end
     return nil
 end
 
-local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, totalBuiltSoFar, totalFixedSoFar)
+local function buildOutlinesChunked(sourceParts, outlineMetaMap, bgPaintList, defaultSpatialGrid, defaultTargetY, totalBuiltSoFar, allowConcurrentClone)
     local builtCount = 0
     local repairedCount = 0
     local skippedCount = 0
-    local cloneWaveSize = 5
-    local scaleWaveSize = 6
 
     local initFolder = getOwnedBlocksFolder()
     if not initFolder or not copiedBlock or not copiedBlock.PrimaryPart or not imageContainer then
         stopBuilding("Blocks, image, or template missing!")
         statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-        return false, builtCount, repairedCount, skippedCount
-    end
-
-    -- If this frame has a pinned BG block and a detected bgColor, server-paint that BG block first
-    if bgBlockForFrame and bgBlockForFrame.Parent and bgBlockForFrame.PrimaryPart and gridBgColor then
-        local char = player.Character
-        local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-        local backpack = player:FindFirstChild("Backpack")
-        if char and humanoid and backpack then
-            if not areColor3sSimilar(bgBlockForFrame.PrimaryPart.Color, gridBgColor, 3) then
-                setStatus("Painting BG...", Color3.fromRGB(200, 100, 255))
-                local paintTool = equipToolAndWait(humanoid, char, backpack, {"PaintingTool", "PaintTool"})
-                if paintTool and paintTool:FindFirstChild("RF") then
-                    for _, desc in ipairs(bgBlockForFrame:GetDescendants()) do
-                        if desc:IsA("BasePart") then
-                            desc.Color = gridBgColor
-                        end
-                    end
-                    pcall(function()
-                        paintTool.RF:InvokeServer({{bgBlockForFrame, gridBgColor}})
-                    end)
-                end
-            end
-            -- Update origBGColors so Clear doesn't revert permanently server-painted BG blocks
-            local map = {}
-            for _, desc in ipairs(bgBlockForFrame:GetDescendants()) do
-                if desc:IsA("BasePart") then
-                    map[desc] = gridBgColor
-                end
-            end
-            origBGColors[bgBlockForFrame] = map
-        end
+        return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
     end
 
     setBuildGhostTransparency(true)
@@ -2264,87 +2322,102 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
     local tCF = copiedBlock.PrimaryPart.CFrame
     local tSz = copiedBlock.PrimaryPart.Size
     local tColor = copiedBlock.PrimaryPart.Color
-    local targetY = tCF.Position.Y + deltaY
     local tWorldSizeX = math.abs(tCF.RightVector.X) * tSz.X + math.abs(tCF.UpVector.X) * tSz.Y + math.abs(tCF.LookVector.X) * tSz.Z
     local tWorldSizeZ = math.abs(tCF.RightVector.Z) * tSz.X + math.abs(tCF.UpVector.Z) * tSz.Y + math.abs(tCF.LookVector.Z) * tSz.Z
     local targetHalfY = (math.abs(tCF.RightVector.Y) * tSz.X + math.abs(tCF.UpVector.Y) * tSz.Y + math.abs(tCF.LookVector.Y) * tSz.Z) / 2
 
-    -- 1. Build spatial hash grid for this frame's Y layer (automatically ignores matchedBlockSet)
-    setStatus("Scanning blocks...", Color3.fromRGB(255, 200, 0))
-
-    local spatialGrid = {}
-    local existingBlocksList = initFolder:GetChildren()
-    for i = 1, #existingBlocksList do
-        if not isBuilding then
-            setBuildGhostTransparency(false)
-            unequipAllTools()
-            return false, builtCount, repairedCount, skippedCount
-        end
-        addBlockToSpatialGrid(spatialGrid, existingBlocksList[i], targetY, targetHalfY, false)
-        if i % 250 == 0 then
-            RunService.Heartbeat:Wait()
-        end
-    end
-
-    -- 2. Collect source outlines & detect any unscaled / uncolored leftover blocks
-    local sourceParts = {}
-    if useColorFilter then
-        for outlinePart, box in pairs(outlineBoxMap) do
-            if outlinePart and outlinePart.Parent and box and box.Parent and not filledOutlines[outlinePart] then
-                table.insert(sourceParts, outlinePart)
+    -- If no pre-built spatial grid was passed (single frame mode), scan once
+    if not outlineMetaMap and not defaultSpatialGrid then
+        setStatus("Scanning blocks...", Color3.fromRGB(255, 200, 0))
+        defaultSpatialGrid = {}
+        local existingBlocksList = initFolder:GetChildren()
+        for i = 1, #existingBlocksList do
+            if not isBuilding then
+                setBuildGhostTransparency(false)
+                unequipAllTools()
+                return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
             end
-        end
-    else
-        for _, part in ipairs(imageContainer:GetChildren()) do
-            if part:IsA("Part") and part.Transparency < 1 and not filledOutlines[part] then
-                table.insert(sourceParts, part)
+            addBlockToSpatialGrid(defaultSpatialGrid, existingBlocksList[i], defaultTargetY, targetHalfY, false)
+            if i % 350 == 0 then
+                RunService.Heartbeat:Wait()
             end
         end
     end
 
+    -- Detect unfinished leftover blocks + pre-filter already filled outlines per layer
     local repairMap = {}
     for idx = 1, #sourceParts do
-        if not isBuilding then
-            setBuildGhostTransparency(false)
-            unequipAllTools()
-            return false, builtCount, repairedCount, skippedCount
-        end
         local outlinePart = sourceParts[idx]
-        local repairInfo = findUnfinishedBlockForOutline(spatialGrid, outlinePart, copiedBlock, tWorldSizeX, tWorldSizeZ, tColor)
+        local meta = outlineMetaMap and outlineMetaMap[outlinePart]
+        local sGrid = meta and meta.spatialGrid or defaultSpatialGrid
+        local repairInfo = findUnfinishedBlockForOutline(sGrid, outlinePart, copiedBlock, tWorldSizeX, tWorldSizeZ, tColor)
         if repairInfo then
             repairInfo.entry.isUnfinished = true
             repairMap[outlinePart] = repairInfo
         end
-        if idx % 200 == 0 then
-            RunService.Heartbeat:Wait()
-        end
     end
 
-    -- 3. Pre-filter pending outlines against finished blocks in spatial grid
     local pendingOutlines = {}
     for idx = 1, #sourceParts do
-        if not isBuilding then
-            setBuildGhostTransparency(false)
-            unequipAllTools()
-            return false, builtCount, repairedCount, skippedCount
-        end
         local outlinePart = sourceParts[idx]
+        local meta = outlineMetaMap and outlineMetaMap[outlinePart]
+        local sGrid = meta and meta.spatialGrid or defaultSpatialGrid
         if repairMap[outlinePart] then
             table.insert(pendingOutlines, outlinePart)
-        elseif isOutlineClippedInSpatialGrid(spatialGrid, outlinePart) then
+        elseif isOutlineClippedInSpatialGrid(sGrid, outlinePart) then
             filledOutlines[outlinePart] = true
             removeOutlineBox(outlinePart)
             skippedCount = skippedCount + 1
         else
             table.insert(pendingOutlines, outlinePart)
         end
-        if idx % 200 == 0 then
-            RunService.Heartbeat:Wait()
+    end
+
+    -- Track pending BG server paints for this group
+    local pendingBGPaints = {}
+    if bgPaintList then
+        for _, bgEntry in ipairs(bgPaintList) do
+            if bgEntry.block and bgEntry.block.Parent and bgEntry.block.PrimaryPart and bgEntry.color then
+                if not areColor3sSimilar(bgEntry.block.PrimaryPart.Color, bgEntry.color, 3) then
+                    table.insert(pendingBGPaints, bgEntry)
+                end
+            end
         end
     end
 
-    -- 4. Build every outline of this frame before advancing
-    local consecutiveCloneFailures = 0
+    local function flushPendingBGPaints(char, humanoid, backpack)
+        if #pendingBGPaints == 0 then return end
+        local payload = {}
+        for _, bgEntry in ipairs(pendingBGPaints) do
+            if bgEntry.block and bgEntry.block.Parent then
+                table.insert(payload, {bgEntry.block, bgEntry.color})
+                for _, desc in ipairs(bgEntry.block:GetDescendants()) do
+                    if desc:IsA("BasePart") then
+                        desc.Color = bgEntry.color
+                    end
+                end
+                local map = {}
+                for _, desc in ipairs(bgEntry.block:GetDescendants()) do
+                    if desc:IsA("BasePart") then
+                        map[desc] = bgEntry.color
+                    end
+                end
+                origBGColors[bgEntry.block] = map
+            end
+        end
+        pendingBGPaints = {}
+        if #payload > 0 then
+            setStatus("Painting " .. #payload .. " BG...", Color3.fromRGB(200, 100, 255))
+            local paintTool = equipToolFast(char, humanoid, backpack, {"PaintingTool", "PaintTool"})
+            if paintTool and paintTool:FindFirstChild("RF") then
+                pcall(function()
+                    paintTool.RF:InvokeServer(payload)
+                end)
+            end
+        end
+    end
+
+    local consecutiveFailures = 0
 
     while isBuilding do
         local char = player.Character
@@ -2354,26 +2427,26 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
 
         if not char or not humanoid or not rootPart or not backpack then
             stopBuilding("Character not ready!")
-            return false, builtCount, repairedCount, skippedCount
+            return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
 
         if not copiedBlock or not copiedBlock.Parent or not copiedBlock.PrimaryPart then
             stopBuilding("Highlighted block missing!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            return false, builtCount, repairedCount, skippedCount
+            return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
 
         if not imageContainer or not imageContainer.Parent then
             stopBuilding("Spawn an image first!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            return false, builtCount, repairedCount, skippedCount
+            return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
 
         local playerFolder = getOwnedBlocksFolder()
         if not playerFolder then
             stopBuilding("Owned blocks folder missing!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            return false, builtCount, repairedCount, skippedCount
+            return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
 
         local trowelTool = findTool(char, backpack, {"TrowelTool"})
@@ -2383,20 +2456,20 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
         if not trowelTool or not trowelTool:FindFirstChild("OperationRF") then
             stopBuilding("Need TrowelTool!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            return false, builtCount, repairedCount, skippedCount
+            return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
         if not scaleTool or not scaleTool:FindFirstChild("RF") then
             stopBuilding("Need ScalingTool!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            return false, builtCount, repairedCount, skippedCount
+            return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
         if not paintTool or not paintTool:FindFirstChild("RF") then
             stopBuilding("Need PaintingTool!")
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-            return false, builtCount, repairedCount, skippedCount
+            return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
 
-        -- Clean finished outlines & gather all remaining outlines (unlimited radius)
+        -- Clean finished outlines & gather remaining outlines
         local inRange = {}
         local rootPos = rootPart.Position
 
@@ -2425,7 +2498,8 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
 
         local remainingTotal = #pendingOutlines
         if remainingTotal == 0 then
-            return true, builtCount, repairedCount, skippedCount
+            flushPendingBGPaints(char, humanoid, backpack)
+            return true, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
 
         if #inRange == 0 then
@@ -2437,178 +2511,295 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
 
         table.sort(inRange, function(a, b) return a.dist < b.dist end)
 
-        local cloneBatch = {}
+        local cloneTargets = {}
         local readyItems = {}
         local oldCFrame = copiedBlock.PrimaryPart.CFrame
 
         for idx = 1, #inRange do
             local outlinePart = inRange[idx].outline
+            local meta = outlineMetaMap and outlineMetaMap[outlinePart]
+            local sGrid = meta and meta.spatialGrid or defaultSpatialGrid
+            local dY = meta and meta.deltaY or 0
+            local lTargetY = meta and meta.targetY or defaultTargetY
             local repairInfo = repairMap[outlinePart]
 
             if repairInfo and repairInfo.block and repairInfo.block.Parent and repairInfo.block.PrimaryPart then
                 table.insert(readyItems, {
                     outline = outlinePart,
                     clonedBlock = repairInfo.block,
+                    targetCFrame = repairInfo.block.PrimaryPart.CFrame,
                     needsScale = repairInfo.needsScale,
                     needsPaint = repairInfo.needsPaint,
-                    repairEntry = repairInfo.entry
+                    repairEntry = repairInfo.entry,
+                    spatialGrid = sGrid,
+                    targetY = lTargetY
                 })
-            elseif isOutlineClippedInSpatialGrid(spatialGrid, outlinePart) then
+            elseif isOutlineClippedInSpatialGrid(sGrid, outlinePart) then
                 filledOutlines[outlinePart] = true
                 removeOutlineBox(outlinePart)
                 skippedCount = skippedCount + 1
             else
-                local newCFrame = oldCFrame + Vector3.new(
+                local targetCFrame = oldCFrame + Vector3.new(
                     outlinePart.Position.X - oldCFrame.Position.X,
-                    deltaY,
+                    dY,
                     outlinePart.Position.Z - oldCFrame.Position.Z
                 )
-                table.insert(cloneBatch, {
+                table.insert(cloneTargets, {
                     outline = outlinePart,
-                    newCFrame = newCFrame,
-                    clonedBlock = nil,
-                    needsScale = true,
-                    needsPaint = true
+                    targetCFrame = targetCFrame,
+                    spatialGrid = sGrid,
+                    targetY = lTargetY
                 })
             end
 
-            if (#cloneBatch + #readyItems) >= BATCH_SIZE then
+            if (#cloneTargets + #readyItems) >= CHUNK_SIZE then
                 break
             end
         end
 
-        if #cloneBatch == 0 and #readyItems == 0 then
+        if #cloneTargets == 0 and #readyItems == 0 then
             RunService.Heartbeat:Wait()
             continue
         end
 
         isBatchActive = true
 
-        -- PHASE 1: CLONE
-        if #cloneBatch > 0 then
-            setStatus("Cloning " .. #cloneBatch .. " (" .. remainingTotal .. " left)...", Color3.fromRGB(0, 200, 255))
+        -- ====================================================================
+        -- PHASE 1: 1-WAVE CONCURRENT CLONE + EXPONENTIAL DOUBLING FALLBACK
+        -- ====================================================================
+        local neededClones = #cloneTargets
+        local clonePool = {}
+        local matchedTargets = {}
 
-            trowelTool = equipToolAndWait(humanoid, char, backpack, {"TrowelTool"})
+        if neededClones > 0 then
+            setStatus("Cloning " .. neededClones .. " (" .. remainingTotal .. " left)...", Color3.fromRGB(0, 200, 255))
+
+            trowelTool = equipToolFast(char, humanoid, backpack, {"TrowelTool"})
             if trowelTool and trowelTool:FindFirstChild("OperationRF") then
                 local trowelRF = trowelTool.OperationRF
-                local bIdx = 1
 
-                while bIdx <= #cloneBatch and isBuilding do
-                    local waveEnd = math.min(bIdx + cloneWaveSize - 1, #cloneBatch)
-                    local waveCount = waveEnd - bIdx + 1
-                    local completed = 0
-                    local spawnedModels = {}
-
-                    local cloneConn = playerFolder.ChildAdded:Connect(function(child)
+                local function cloneGroupWithFallback(sourceGroup, groupCF, destCF)
+                    local newClones = {}
+                    local spawned = {}
+                    local conn = playerFolder.ChildAdded:Connect(function(child)
                         if child:IsA("Model") and child.Name == copiedBlock.Name then
-                            table.insert(spawnedModels, child)
+                            table.insert(spawned, child)
                         end
                     end)
 
-                    for k = bIdx, waveEnd do
-                        local item = cloneBatch[k]
-                        task.spawn(function()
-                            local ok, res = pcall(function()
-                                return trowelRF:InvokeServer({copiedBlock}, oldCFrame, item.newCFrame, "Clone")
-                            end)
-                            if ok then
-                                if typeof(res) == "Instance" and res:IsA("Model") then
-                                    item.clonedBlock = res
-                                elseif type(res) == "table" and typeof(res[1]) == "Instance" then
-                                    item.clonedBlock = res[1]
+                    for attempt = 1, 4 do
+                        local ok, res = pcall(function()
+                            return trowelRF:InvokeServer(sourceGroup, groupCF, destCF, "Clone")
+                        end)
+                        if ok and type(res) == "table" and #res > 0 then
+                            for _, m in ipairs(res) do
+                                if typeof(m) == "Instance" and m:IsA("Model") then
+                                    table.insert(newClones, m)
                                 end
                             end
-                            completed = completed + 1
+                            break
+                        elseif ok and #spawned > 0 then
+                            for _, m in ipairs(spawned) do
+                                table.insert(newClones, m)
+                            end
+                            break
+                        end
+                        task.wait(0.04)
+                    end
+
+                    conn:Disconnect()
+
+                    for _, m in ipairs(newClones) do
+                        local ppTries = 0
+                        while m.Parent and not m.PrimaryPart and ppTries < 15 do
+                            task.wait()
+                            ppTries = ppTries + 1
+                        end
+                    end
+                    return newClones
+                end
+
+                if allowConcurrentClone and neededClones > 1 then
+                    local pendingBurst = 0
+                    local directRes = {}
+                    local spawnedBurst = {}
+                    local burstConn = playerFolder.ChildAdded:Connect(function(child)
+                        if child:IsA("Model") and child.Name == copiedBlock.Name then
+                            table.insert(spawnedBurst, child)
+                        end
+                    end)
+
+                    for k = 1, neededClones do
+                        local targetCF = cloneTargets[k].targetCFrame
+                        pendingBurst = pendingBurst + 1
+                        task.spawn(function()
+                            local ok, res = pcall(function()
+                                return trowelRF:InvokeServer({copiedBlock}, oldCFrame, targetCF, "Clone")
+                            end)
+                            if ok then
+                                if type(res) == "table" and typeof(res[1]) == "Instance" then
+                                    directRes[k] = res[1]
+                                elseif typeof(res) == "Instance" and res:IsA("Model") then
+                                    directRes[k] = res
+                                end
+                            end
+                            pendingBurst = pendingBurst - 1
                         end)
                     end
 
-                    local waitLoops = 0
-                    while completed < waveCount and waitLoops < 60 do
-                        task.wait(0.03)
-                        waitLoops = waitLoops + 1
+                    local waitElapsed = 0
+                    while pendingBurst > 0 and waitElapsed < 6 do
+                        waitElapsed = waitElapsed + task.wait()
                     end
+                    burstConn:Disconnect()
 
-                    local usedModelSet = {}
-                    local directCount = 0
-                    for k = bIdx, waveEnd do
-                        local cb = cloneBatch[k].clonedBlock
-                        if cb then
-                            directCount = directCount + 1
-                            usedModelSet[cb] = true
-                        end
-                    end
-
-                    if directCount < waveCount then
-                        local repTries = 0
-                        while #spawnedModels < (waveCount - directCount) and repTries < 15 do
-                            task.wait(0.03)
-                            repTries = repTries + 1
-                        end
-
-                        for _, m in ipairs(spawnedModels) do
+                    local usedBurst = {}
+                    local burstCount = 0
+                    for k = 1, neededClones do
+                        local m = directRes[k]
+                        if m and m.Parent then
                             local ppTries = 0
-                            while m.Parent and not m.PrimaryPart and ppTries < 15 do
-                                task.wait(0.03)
+                            while m.Parent and not m.PrimaryPart and ppTries < 10 do
+                                task.wait()
                                 ppTries = ppTries + 1
                             end
+                            if m.PrimaryPart then
+                                matchedTargets[k] = m
+                                usedBurst[m] = true
+                                table.insert(clonePool, m)
+                                burstCount = burstCount + 1
+                            end
                         end
+                    end
 
-                        for k = bIdx, waveEnd do
-                            local item = cloneBatch[k]
-                            if not item.clonedBlock then
-                                local bestModel, bestDist = nil, math.huge
-                                for _, m in ipairs(spawnedModels) do
-                                    if not usedModelSet[m] and m.Parent and m.PrimaryPart then
-                                        local d = (m.PrimaryPart.Position - item.newCFrame.Position).Magnitude
-                                        if d < 2.5 and d < bestDist then
-                                            bestDist = d
-                                            bestModel = m
+                    if burstCount < neededClones and #spawnedBurst > 0 then
+                        for _, m in ipairs(spawnedBurst) do
+                            if not usedBurst[m] and m.Parent then
+                                local ppTries = 0
+                                while m.Parent and not m.PrimaryPart and ppTries < 10 do
+                                    task.wait()
+                                    ppTries = ppTries + 1
+                                end
+                                if m.PrimaryPart then
+                                    local bestK, bestD = nil, math.huge
+                                    for k = 1, neededClones do
+                                        if not matchedTargets[k] then
+                                            local d = (m.PrimaryPart.Position - cloneTargets[k].targetCFrame.Position).Magnitude
+                                            if d < 2.5 and d < bestD then
+                                                bestD = d
+                                                bestK = k
+                                            end
                                         end
                                     end
-                                end
-                                if bestModel then
-                                    usedModelSet[bestModel] = true
-                                    item.clonedBlock = bestModel
+                                    if bestK then
+                                        matchedTargets[bestK] = m
+                                    end
+                                    usedBurst[m] = true
+                                    table.insert(clonePool, m)
+                                    burstCount = burstCount + 1
                                 end
                             end
                         end
                     end
 
-                    cloneConn:Disconnect()
+                    if burstCount < math.floor(neededClones * 0.5) then
+                        allowConcurrentClone = false
+                    end
+                end
 
-                    local matchedInWave = 0
-                    for k = bIdx, waveEnd do
-                        local item = cloneBatch[k]
-                        if item.clonedBlock and item.clonedBlock.Parent and item.clonedBlock.PrimaryPart then
-                            table.insert(readyItems, item)
-                            matchedInWave = matchedInWave + 1
+                if #clonePool < neededClones and isBuilding then
+                    if #clonePool == 0 then
+                        local stageCF = oldCFrame * CFrame.new(0, 2, 0)
+                        local firstBatch = cloneGroupWithFallback({copiedBlock}, oldCFrame, stageCF)
+                        for _, m in ipairs(firstBatch) do
+                            if m.Parent and m.PrimaryPart then
+                                table.insert(clonePool, m)
+                            end
                         end
                     end
 
-                    if matchedInWave < waveCount and waveCount > 1 then
-                        cloneWaveSize = (matchedInWave <= 1) and 1 or matchedInWave
-                    end
+                    while #clonePool > 0 and #clonePool < neededClones and isBuilding do
+                        local take = math.min(#clonePool, neededClones - #clonePool)
+                        local sourceGroup = {}
+                        local sumPos = Vector3.new(0, 0, 0)
 
-                    bIdx = waveEnd + 1
+                        for k = 1, take do
+                            local b = clonePool[k]
+                            if b and b.Parent and b.PrimaryPart then
+                                table.insert(sourceGroup, b)
+                                sumPos = sumPos + b.PrimaryPart.Position
+                            end
+                        end
+
+                        if #sourceGroup == 0 then break end
+                        local groupCF = CFrame.new(sumPos / #sourceGroup)
+                        local destCF = groupCF * CFrame.new(0, 0.5, 0)
+
+                        local doubled = cloneGroupWithFallback(sourceGroup, groupCF, destCF)
+                        if #doubled == 0 then break end
+
+                        for _, m in ipairs(doubled) do
+                            if m.Parent and m.PrimaryPart then
+                                table.insert(clonePool, m)
+                            end
+                        end
+                    end
+                end
+            end
+
+            local alreadyAssigned = {}
+            for k = 1, neededClones do
+                if matchedTargets[k] then
+                    alreadyAssigned[matchedTargets[k]] = true
+                end
+            end
+
+            local extraPool = {}
+            for _, m in ipairs(clonePool) do
+                if not alreadyAssigned[m] and m.Parent and m.PrimaryPart then
+                    table.insert(extraPool, m)
+                end
+            end
+
+            local extraIdx = 1
+            for k = 1, neededClones do
+                local target = cloneTargets[k]
+                local assignedModel = matchedTargets[k]
+                if not assignedModel and extraIdx <= #extraPool then
+                    assignedModel = extraPool[extraIdx]
+                    extraIdx = extraIdx + 1
+                end
+                if assignedModel and assignedModel.Parent and assignedModel.PrimaryPart then
+                    table.insert(readyItems, {
+                        outline = target.outline,
+                        clonedBlock = assignedModel,
+                        targetCFrame = target.targetCFrame,
+                        needsScale = true,
+                        needsPaint = true,
+                        spatialGrid = target.spatialGrid,
+                        targetY = target.targetY
+                    })
                 end
             end
         end
 
         if #readyItems == 0 then
             isBatchActive = false
-            consecutiveCloneFailures = consecutiveCloneFailures + 1
-            if consecutiveCloneFailures >= 5 then
+            consecutiveFailures = consecutiveFailures + 1
+            if consecutiveFailures >= 4 then
                 stopBuilding("Stopped: Out of blocks or server limit!")
                 statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-                return false, builtCount, repairedCount, skippedCount
+                return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
             end
-            task.wait(0.15)
+            task.wait(0.1)
             continue
         end
 
-        consecutiveCloneFailures = 0
+        consecutiveFailures = 0
 
-        -- PHASE 2: SCALE
+        -- ====================================================================
+        -- PHASE 2: CONCURRENT SCALEHACK (MOVE + SCALE ALL AT ONCE!)
+        -- ====================================================================
         local itemsToScale = {}
         for _, item in ipairs(readyItems) do
             if item.needsScale and item.clonedBlock and item.clonedBlock.Parent and item.clonedBlock.PrimaryPart then
@@ -2617,73 +2808,62 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
         end
 
         if #itemsToScale > 0 then
-            setStatus("Scaling " .. #itemsToScale .. "...", Color3.fromRGB(255, 165, 0))
+            setStatus("Moving & Scaling " .. #itemsToScale .. "...", Color3.fromRGB(255, 165, 0))
 
-            scaleTool = equipToolAndWait(humanoid, char, backpack, {"ScalingTool", "ScaleTool"})
+            scaleTool = equipToolFast(char, humanoid, backpack, {"ScalingTool", "ScaleTool"})
             if scaleTool and scaleTool:FindFirstChild("RF") then
                 local scaleRF = scaleTool.RF
 
                 for _, item in ipairs(itemsToScale) do
-                    item.clonedBlock.PrimaryPart:BreakJoints()
-                    item.clonedBlock.PrimaryPart.Anchored = true
-                end
-                RunService.Heartbeat:Wait()
+                    local pp = item.clonedBlock.PrimaryPart
+                    pp:BreakJoints()
+                    pp.Anchored = true
 
+                    local cf = item.targetCFrame
+                    local currentSize = pp.Size
+                    local targetWorldX = item.outline.Size.X
+                    local targetWorldZ = item.outline.Size.Z
+
+                    local r = cf.RightVector
+                    local u = cf.UpVector
+                    local l = cf.LookVector
+
+                    local newSizeX = math.abs(r.Y) > 0.7 and currentSize.X or math.max(0.05, math.abs(r.X) * targetWorldX + math.abs(r.Z) * targetWorldZ)
+                    local newSizeY = math.abs(u.Y) > 0.7 and currentSize.Y or math.max(0.05, math.abs(u.X) * targetWorldX + math.abs(u.Z) * targetWorldZ)
+                    local newSizeZ = math.abs(l.Y) > 0.7 and currentSize.Z or math.max(0.05, math.abs(l.X) * targetWorldX + math.abs(l.Z) * targetWorldZ)
+
+                    item.scaleCF = cf
+                    item.scaleSize = Vector3.new(newSizeX, newSizeY, newSizeZ)
+                end
+
+                task.wait()
+
+                local pending = 0
                 for _, item in ipairs(itemsToScale) do
-                    local pp = item.clonedBlock and item.clonedBlock.PrimaryPart
-                    if pp then
-                        local currentCF = pp.CFrame
-                        local currentSize = pp.Size
-                        local targetWorldX = item.outline.Size.X
-                        local targetWorldZ = item.outline.Size.Z
-
-                        local r = currentCF.RightVector
-                        local u = currentCF.UpVector
-                        local l = currentCF.LookVector
-
-                        local newSizeX = math.abs(r.Y) > 0.7 and currentSize.X or math.max(0.05, math.abs(r.X) * targetWorldX + math.abs(r.Z) * targetWorldZ)
-                        local newSizeY = math.abs(u.Y) > 0.7 and currentSize.Y or math.max(0.05, math.abs(u.X) * targetWorldX + math.abs(u.Z) * targetWorldZ)
-                        local newSizeZ = math.abs(l.Y) > 0.7 and currentSize.Z or math.max(0.05, math.abs(l.X) * targetWorldX + math.abs(l.Z) * targetWorldZ)
-                        local newSize = Vector3.new(newSizeX, newSizeY, newSizeZ)
-
-                        pp.CFrame = currentCF
-                        pp.Size = newSize
-                        item.scaleCF = currentCF
-                        item.scaleSize = newSize
+                    local b = item.clonedBlock
+                    if b and b.Parent and b.PrimaryPart then
+                        b.PrimaryPart.CFrame = item.scaleCF
+                        b.PrimaryPart.Size = item.scaleSize
+                        pending = pending + 1
+                        task.spawn(function()
+                            pcall(function()
+                                scaleRF:InvokeServer(b, item.scaleSize, item.scaleCF)
+                            end)
+                            pending = pending - 1
+                        end)
                     end
                 end
 
-                local sIdx = 1
-                while sIdx <= #itemsToScale do
-                    local waveEnd = math.min(sIdx + scaleWaveSize - 1, #itemsToScale)
-                    local waveCount = 0
-                    local completed = 0
-
-                    for k = sIdx, waveEnd do
-                        local item = itemsToScale[k]
-                        if item.scaleSize and item.clonedBlock and item.clonedBlock.Parent then
-                            waveCount = waveCount + 1
-                            task.spawn(function()
-                                pcall(function()
-                                    scaleRF:InvokeServer(item.clonedBlock, item.scaleSize, item.scaleCF)
-                                end)
-                                completed = completed + 1
-                            end)
-                        end
-                    end
-
-                    local waitLoops = 0
-                    while completed < waveCount and waitLoops < 60 do
-                        task.wait(0.03)
-                        waitLoops = waitLoops + 1
-                    end
-
-                    sIdx = waveEnd + 1
+                local waitElapsed = 0
+                while pending > 0 and waitElapsed < 8 do
+                    waitElapsed = waitElapsed + task.wait()
                 end
             end
         end
 
-        -- PHASE 3: PAINT
+        -- ====================================================================
+        -- PHASE 3: SINGLE BATCH PAINT (ALL CLONES + ALL 10 BG BLOCKS IN 1 CALL!)
+        -- ====================================================================
         local paintPayload = {}
         for _, item in ipairs(readyItems) do
             if item.needsPaint and item.clonedBlock and item.clonedBlock.Parent then
@@ -2697,10 +2877,31 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
             end
         end
 
+        if #pendingBGPaints > 0 then
+            for _, bgEntry in ipairs(pendingBGPaints) do
+                if bgEntry.block and bgEntry.block.Parent then
+                    table.insert(paintPayload, {bgEntry.block, bgEntry.color})
+                    for _, desc in ipairs(bgEntry.block:GetDescendants()) do
+                        if desc:IsA("BasePart") then
+                            desc.Color = bgEntry.color
+                        end
+                    end
+                    local map = {}
+                    for _, desc in ipairs(bgEntry.block:GetDescendants()) do
+                        if desc:IsA("BasePart") then
+                            map[desc] = bgEntry.color
+                        end
+                    end
+                    origBGColors[bgEntry.block] = map
+                end
+            end
+            pendingBGPaints = {}
+        end
+
         if #paintPayload > 0 then
             setStatus("Painting " .. #paintPayload .. "...", Color3.fromRGB(200, 100, 255))
 
-            paintTool = equipToolAndWait(humanoid, char, backpack, {"PaintingTool", "PaintTool"})
+            paintTool = equipToolFast(char, humanoid, backpack, {"PaintingTool", "PaintTool"})
             if paintTool and paintTool:FindFirstChild("RF") then
                 pcall(function()
                     paintTool.RF:InvokeServer(paintPayload)
@@ -2708,7 +2909,9 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
             end
         end
 
-        -- PHASE 4: COMMIT
+        -- ====================================================================
+        -- PHASE 4: COMMIT TO PER-LAYER SPATIAL GRID & MARK FILLED
+        -- ====================================================================
         for _, item in ipairs(readyItems) do
             if item.repairEntry then
                 removeEntryFromSpatialGrid(item.repairEntry)
@@ -2718,7 +2921,7 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
                 builtCount = builtCount + 1
             end
 
-            addBlockToSpatialGrid(spatialGrid, item.clonedBlock, targetY, targetHalfY, false)
+            addBlockToSpatialGrid(item.spatialGrid, item.clonedBlock, item.targetY, targetHalfY, false)
             filledOutlines[item.outline] = true
             removeOutlineBox(item.outline)
         end
@@ -2728,21 +2931,25 @@ local function buildCurrentFrameOutlines(deltaY, bgBlockForFrame, gridBgColor, t
         if not isBuilding then
             setBuildGhostTransparency(false)
             unequipAllTools()
-            return false, builtCount, repairedCount, skippedCount
+            return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
         end
 
         local approxLeft = math.max(0, remainingTotal - #readyItems)
         setStatus("Built: " .. (totalBuiltSoFar + builtCount) .. " (" .. approxLeft .. " left)", Color3.fromRGB(0, 255, 0))
-        RunService.Heartbeat:Wait()
+
+        if approxLeft > 0 then
+            RunService.Heartbeat:Wait()
+        end
     end
 
-    return false, builtCount, repairedCount, skippedCount
+    return false, builtCount, repairedCount, skippedCount, allowConcurrentClone
 end
 
 local function runBuildLoop()
     local totalBuilt = 0
     local totalFixed = 0
     local totalSkipped = 0
+    local allowConcurrentClone = true
 
     if #matchedChain > 0 then
         local baseBG = matchedChain[1].block
@@ -2752,35 +2959,142 @@ local function runBuildLoop()
             return
         end
 
+        local initFolder = getOwnedBlocksFolder()
+        if not initFolder or not copiedBlock or not copiedBlock.PrimaryPart then
+            stopBuilding("Blocks or template missing!")
+            statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+            return
+        end
+
+        local dataset, msg = ensureActiveDataset()
+        if not dataset then
+            stopBuilding(msg or "Dataset Error")
+            statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+            return
+        end
+
         local baseY = baseBG.PrimaryPart.Position.Y
+        local tCF = copiedBlock.PrimaryPart.CFrame
+        local tSz = copiedBlock.PrimaryPart.Size
+        local baseTemplateY = tCF.Position.Y
+        local targetHalfY = (math.abs(tCF.RightVector.Y) * tSz.X + math.abs(tCF.UpVector.Y) * tSz.Y + math.abs(tCF.LookVector.Y) * tSz.Z) / 2
 
-        for cIdx = 1, #matchedChain do
-            if not isBuilding then break end
+        -- Pre-scan ALL matched layers ONCE at startup (eliminates pause between batches)
+        setStatus("Scanning layers...", Color3.fromRGB(255, 200, 0))
+        local layerTargetYs = {}
+        for cIdx, chainItem in ipairs(matchedChain) do
+            if chainItem.block and chainItem.block.PrimaryPart then
+                local dY = chainItem.block.PrimaryPart.Position.Y - baseY
+                layerTargetYs[cIdx] = baseTemplateY + dY
+            else
+                layerTargetYs[cIdx] = baseTemplateY
+            end
+        end
 
-            local chainItem = matchedChain[cIdx]
-            local bgBlock = chainItem.block
-            local frameNum = chainItem.frameNum
+        local layerGrids = buildAllLayerSpatialGrids(initFolder, layerTargetYs, targetHalfY)
+        if not layerGrids or not isBuilding then
+            setBuildGhostTransparency(false)
+            unequipAllTools()
+            return
+        end
 
-            if not bgBlock or not bgBlock.Parent or not bgBlock.PrimaryPart then
-                stopBuilding("BG block #" .. cIdx .. " missing!")
-                statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+        local blockSize, _ = getSettings()
+        local tolerance = getTolerance()
+        local snap = getSnap()
+        local startPos = cachedStartPos
+        if not startPos then
+            local char = player.Character
+            if char and char:FindFirstChild("HumanoidRootPart") then
+                startPos = char.HumanoidRootPart.Position - Vector3.new(0, 3, 0)
+            else
+                stopBuilding("No Position Set!")
                 return
             end
+        end
 
-            if totalFrames > 0 and frameNum > totalFrames then
+        -- Build 10 frames at the same time!
+        local groupStart = 1
+        while groupStart <= #matchedChain and isBuilding do
+            local groupEnd = math.min(groupStart + FRAMES_AT_ONCE - 1, #matchedChain)
+            local firstFrameNum = matchedChain[groupStart].frameNum
+            if totalFrames > 0 and firstFrameNum > totalFrames then
                 break
             end
 
-            -- Switch to this BG block's pinned frame and spawn its ghost outlines at this layer's Y
-            currentFrameIndex = frameNum
+            local lastFrameNum = firstFrameNum
+            local groupItems = {}
+
+            for cIdx = groupStart, groupEnd do
+                local chainItem = matchedChain[cIdx]
+                local bgBlock = chainItem.block
+                local frameNum = chainItem.frameNum
+                if not bgBlock or not bgBlock.Parent or not bgBlock.PrimaryPart then
+                    stopBuilding("BG block #" .. cIdx .. " missing!")
+                    statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+                    return
+                end
+                if totalFrames > 0 and frameNum > totalFrames then
+                    break
+                end
+                lastFrameNum = frameNum
+                table.insert(groupItems, {
+                    cIdx = cIdx,
+                    block = bgBlock,
+                    frameNum = frameNum,
+                    deltaY = bgBlock.PrimaryPart.Position.Y - baseY,
+                    spatialGrid = layerGrids[cIdx],
+                    targetY = layerTargetYs[cIdx]
+                })
+            end
+
+            if #groupItems == 0 then break end
+
+            currentFrameIndex = firstFrameNum
+            activeRangeLabel = (#groupItems > 1) and (firstFrameNum .. "-" .. lastFrameNum) or tostring(firstFrameNum)
             refreshListRows()
 
-            local deltaY = bgBlock.PrimaryPart.Position.Y - baseY
-            spawnImage(true, deltaY)
-            if not isBuilding then break end
+            -- Clear previous filter boxes & reset pool for this 10-frame group
+            pickedColor = nil
+            filledOutlines = {}
+            originalTransparencies = {}
+            for _, box in ipairs(activeSelectionBoxes) do box:Destroy() end
+            activeSelectionBoxes = {}
+            boxIndexMap = {}
+            outlineBoxMap = {}
 
-            local bgColor = cachedGrid and cachedGrid.bgColor or nil
-            local finished, b, r, s = buildCurrentFrameOutlines(deltaY, bgBlock, bgColor, totalBuilt, totalFixed)
+            if not imageContainer or not imageContainer.Parent then
+                imageContainer = Instance.new("Folder")
+                imageContainer.Name = "BABFT_Image"
+                imageContainer.Parent = game.Workspace
+            end
+
+            local sourceParts = {}
+            local outlineMetaMap = {}
+            local bgPaintList = {}
+            local partsCount = 0
+
+            for _, gItem in ipairs(groupItems) do
+                local gridData = getGridForFrame(dataset, gItem.frameNum)
+                if gridData then
+                    cachedGrid = gridData
+                    if gridData.bgColor then
+                        table.insert(bgPaintList, { block = gItem.block, color = gridData.bgColor })
+                    end
+                    partsCount = meshGridIntoPooledParts(gridData, startPos, gItem.deltaY, blockSize, tolerance, snap, partsCount, true, function(part)
+                        table.insert(sourceParts, part)
+                        outlineMetaMap[part] = gItem
+                    end)
+                end
+            end
+
+            for i = partsCount + 1, #partPool do
+                if partPool[i].Parent ~= nil then
+                    partPool[i].Parent = nil
+                end
+            end
+
+            local finished, b, r, s, nextAllowConc = buildOutlinesChunked(sourceParts, outlineMetaMap, bgPaintList, nil, baseTemplateY, totalBuilt, allowConcurrentClone)
+            allowConcurrentClone = nextAllowConc
             totalBuilt = totalBuilt + b
             totalFixed = totalFixed + r
             totalSkipped = totalSkipped + s
@@ -2788,9 +3102,12 @@ local function runBuildLoop()
             if not finished or not isBuilding then
                 break
             end
+
+            groupStart = groupEnd + 1
         end
 
         isBatchActive = false
+        activeRangeLabel = nil
         setBuildGhostTransparency(false)
         unequipAllTools()
         if isBuilding then
@@ -2804,7 +3121,23 @@ local function runBuildLoop()
             end
         end
     else
-        local finished, b, r, s = buildCurrentFrameOutlines(0, nil, nil, 0, 0)
+        local sourceParts = {}
+        if pickedColor ~= nil then
+            for outlinePart, box in pairs(outlineBoxMap) do
+                if outlinePart and outlinePart.Parent and box and box.Parent and not filledOutlines[outlinePart] then
+                    table.insert(sourceParts, outlinePart)
+                end
+            end
+        elseif imageContainer then
+            for _, part in ipairs(imageContainer:GetChildren()) do
+                if part:IsA("Part") and part.Transparency < 1 and not filledOutlines[part] then
+                    table.insert(sourceParts, part)
+                end
+            end
+        end
+
+        local defaultTargetY = copiedBlock.PrimaryPart.Position.Y
+        local finished, b, r, s = buildOutlinesChunked(sourceParts, nil, nil, nil, defaultTargetY, 0, allowConcurrentClone)
         isBatchActive = false
         setBuildGhostTransparency(false)
         unequipAllTools()
@@ -3046,7 +3379,6 @@ bgModeBtn.MouseButton1Click:Connect(function()
     bgModeBtn.Text = mode.label
     bgModeBtn.BackgroundColor3 = mode.color
 
-    -- Match can only stay active when BG: Auto is ON
     if mode.key ~= "Auto" then
         disableMatchMode()
         clearMatchedChain()
