@@ -108,7 +108,7 @@ end
 
 local onBtn = createButton("OnBtn", "On", 8, 12, 44, 23)
 local offBtn = createButton("OffBtn", "Off", 54, 12, 44, 23)
-local scanBtn = createButton("ScanBtn", "Scan UI", 100, 12, 44, 23) -- New button
+local scanBtn = createButton("ScanBtn", "Scan UI", 100, 12, 44, 23) 
 local destroyBtn = createButton("DestroyBtn", "Destroy", 8, 43, 85, 23)
 local clearBtn = createButton("ClearBtn", "Clear", 98, 43, 44, 23)
 
@@ -250,7 +250,6 @@ local function logRemoteCall(method, remoteObj, args)
     local ok, fullName = pcall(function() return remoteObj:GetFullName() end)
     local path = ok and fullName or tostring(remoteObj)
 
-    -- Highlight anything that looks like it deals with Loading, Saves, or Settings
     local isMenuRemote = false
     local lowerPath = string.lower(path)
     if string.find(lowerPath, "load") or string.find(lowerPath, "build") or string.find(lowerPath, "save") or string.find(lowerPath, "menu") or string.find(lowerPath, "setting") then
@@ -264,7 +263,6 @@ local function logRemoteCall(method, remoteObj, args)
     end
 end
 
--- Force hook every remote in ReplicatedStorage (just to be safe)
 local hookedRemotes = setmetatable({}, { __mode = "k" })
 local function hookSpecificRemote(remote)
     if hookedRemotes[remote] or type(hookfunction) ~= "function" then return end
@@ -289,13 +287,83 @@ local function hookSpecificRemote(remote)
     end)
 end
 
+-- RESTORED: Tool script inspector
+local function inspectScript(scriptObj)
+    local source
+    local methodUsed = ""
+
+    if type(decompile) == "function" then
+        local success, result = pcall(decompile, scriptObj)
+        if success and result then 
+            source = result 
+            methodUsed = "decompile"
+        end
+    end
+    
+    if not source and type(getscriptsource) == "function" then
+        local success, result = pcall(getscriptsource, scriptObj)
+        if success and result then 
+            source = result 
+            methodUsed = "getscriptsource"
+        end
+    end
+
+    if source and #source > 0 then
+        addLog("[Source] " .. scriptObj.Name .. " -> Copied to Clipboard!", Color3.fromRGB(255, 150, 255))
+        if type(setclipboard) == "function" then
+            pcall(setclipboard, "-- Decompiled via " .. methodUsed .. " --\n\n" .. source)
+        end
+    else
+        addLog("[Failed] Could not decompile " .. scriptObj.Name, Color3.fromRGB(255, 100, 100))
+    end
+end
+
+-- RESTORED: Equip watcher
+local hookedTools = setmetatable({}, { __mode = "k" })
+local function inspectTool(tool)
+    if not isAlive or not isOnline or not tool:IsA("Tool") then return end
+    
+    addLog("[Equipped] Tool: " .. tool.Name, Color3.fromRGB(255, 230, 120))
+    
+    for _, desc in ipairs(tool:GetDescendants()) do
+        if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") then
+            hookSpecificRemote(desc)
+        elseif desc:IsA("LocalScript") then
+            addLog(" -> Found Script: " .. desc.Name, Color3.fromRGB(200, 200, 200))
+            inspectScript(desc) -- Restored!
+        end
+    end
+
+    if not hookedTools[tool] then
+        hookedTools[tool] = true
+        registerCleanup(tool.Activated:Connect(function()
+            if isAlive and isOnline then
+                addLog("[Activated] " .. tool.Name, Color3.fromRGB(255, 200, 100))
+            end
+        end))
+    end
+end
+
+local function watchCharacter(char)
+    if not char then return end
+    registerCleanup(char.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") then
+            inspectTool(child)
+        end
+    end))
+end
+
+if player.Character then
+    watchCharacter(player.Character)
+end
+registerCleanup(player.CharacterAdded:Connect(watchCharacter))
+
 local function ensureRemoteHook()
     if genv.ToolLearner_HookInstalled then return end
 
     local wrap = newcclosure or function(fn) return fn end
     local isOurCall = checkcaller or function() return false end
 
-    -- 1. Global Metamethod Hook
     if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
         local success = pcall(function()
             local oldNamecall
@@ -313,7 +381,6 @@ local function ensureRemoteHook()
         end
     end
 
-    -- 2. Direct hooking of all remotes in ReplicatedStorage
     task.spawn(function()
         local rs = game:GetService("ReplicatedStorage")
         for _, obj in ipairs(rs:GetDescendants()) do
@@ -327,7 +394,7 @@ local function ensureRemoteHook()
 end
 
 -- ============================================================================
--- NEW: SCAN UI FOR SCRIPT SOURCE
+-- SCAN UI FOR SCRIPT SOURCE
 -- ============================================================================
 local function scanUIScripts()
     if type(decompile) ~= "function" and type(getscriptsource) ~= "function" then
@@ -388,6 +455,15 @@ local function setOnline()
     addLog("--- Logging Started ---", Color3.fromRGB(0, 255, 0))
 
     ensureRemoteHook()
+
+    -- Check if there is a tool already equipped when we click On
+    if player.Character then
+        for _, child in ipairs(player.Character:GetChildren()) do
+            if child:IsA("Tool") then
+                inspectTool(child)
+            end
+        end
+    end
 end
 
 local function setOffline()
@@ -404,4 +480,4 @@ registerCleanup(offBtn.MouseButton1Click:Connect(setOffline))
 registerCleanup(scanBtn.MouseButton1Click:Connect(scanUIScripts))
 registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
 
-addLog("Ready. Tap 'On' then 'Scan UI'.", Color3.fromRGB(200, 200, 200))
+addLog("Ready. Tap 'On' then equip a tool.", Color3.fromRGB(200, 200, 200))
