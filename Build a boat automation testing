@@ -435,7 +435,7 @@ local function paintRandomBlocks()
 end
 
 -- ============================================================================
--- TROWEL + SCALEHACK ACTIONS
+-- TROWEL + SCALEHACK + SIMULTANEOUS 10X COPY ACTIONS
 -- ============================================================================
 local isTrowelBusy = false
 
@@ -463,13 +463,13 @@ end
 local function performScaleHackAction(actionType, customBlocks)
     local char = player.Character
     local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-    if not humanoid then return end
+    if not humanoid then return 0 end
 
     local tool, wasAutoEquipped = equipToolFast(char, humanoid, {"ScalingTool", "ScaleTool"})
     if not tool or not tool:FindFirstChild("RF") then
         status.Text = "Need ScalingTool!"
         if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
-        return
+        return 0
     end
 
     local rf = tool:FindFirstChild("RF")
@@ -487,13 +487,11 @@ local function performScaleHackAction(actionType, customBlocks)
     end
 
     if #blocks == 0 then
-        if customBlocks then
-            status.Text = "Copied +" .. #customBlocks .. "!"
-        else
+        if not customBlocks then
             status.Text = "No Block parts nearby!"
         end
         if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
-        return
+        return 0
     end
 
     status.Text = "ScaleHack " .. actionType .. " (" .. #blocks .. ")..."
@@ -545,13 +543,106 @@ local function performScaleHackAction(actionType, customBlocks)
         waitElapsed = waitElapsed + task.wait()
     end
 
-    if customBlocks then
-        status.Text = string.format("Copied +%d (Scattered %d)", #customBlocks, completed)
-    else
+    if not customBlocks then
         status.Text = string.format("ScaleHack: %d/%d", completed, #items)
     end
 
     if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+    return completed
+end
+
+local function spawnCopiesSimultaneously(sourceBlocks, copiesPerBlock)
+    local char = player.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return 0 end
+
+    local buildTool, wasAutoEquipped = equipToolFast(char, humanoid, {"BuildingTool"})
+    if not buildTool or not buildTool:FindFirstChild("RF") then
+        status.Text = "Need BuildingTool!"
+        if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+        return 0
+    end
+
+    local buildRF = buildTool:FindFirstChild("RF")
+    local playerFolder = getOwnedFolder()
+    local playerData = player:FindFirstChild("Data")
+
+    local anchor, bind = true, false
+    local fallbackBlockName = nil
+    pcall(function()
+        anchor = player.PlayerGui.BuildGui.InventoryFrame.MoreFrame.AnchorBlock.Anchor.Value
+        bind = player.PlayerGui.BuildGui.InventoryFrame.MoreFrame.MakeBinds.MakeBinds.Value
+        fallbackBlockName = player.PlayerGui.BuildGui.InventoryFrame.ScrollingFrame.BlocksFrame.Selected.Value
+    end)
+
+    -- Build all concurrent spawn tasks upfront
+    local spawnJobs = {}
+    for _, b in ipairs(sourceBlocks) do
+        if b and b.PrimaryPart then
+            local blockName = b.Name
+            local dataObj = playerData and playerData:FindFirstChild(blockName)
+            if not dataObj or dataObj.Value <= 0 then
+                blockName = fallbackBlockName
+                dataObj = blockName and playerData and playerData:FindFirstChild(blockName)
+            end
+
+            if blockName and dataObj and dataObj.Value > 0 then
+                local blockData = dataObj.Value
+                local baseCFrame = b.PrimaryPart.CFrame
+
+                for _ = 1, copiesPerBlock do
+                    local spawnCFrame = baseCFrame * CFrame.new(
+                        math.random(-5, 5),
+                        math.random(1, 6),
+                        math.random(-5, 5)
+                    )
+                    table.insert(spawnJobs, {
+                        name = blockName,
+                        data = blockData,
+                        cframe = spawnCFrame
+                    })
+                end
+            end
+        end
+    end
+
+    if #spawnJobs == 0 then
+        if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+        return 0
+    end
+
+    local beforeCount = playerFolder and #playerFolder:GetChildren() or 0
+    local waveSize = 200 -- Keeps <= 200 spawns in 1 single simultaneous wave while preventing client freezes on huge counts
+
+    for waveStart = 1, #spawnJobs, waveSize do
+        if not isAlive then break end
+        local waveEnd = math.min(waveStart + waveSize - 1, #spawnJobs)
+        status.Text = string.format("Spawning %d-%d / %d...", waveStart, waveEnd, #spawnJobs)
+
+        local pending = 0
+        for i = waveStart, waveEnd do
+            local job = spawnJobs[i]
+            pending = pending + 1
+            task.spawn(function()
+                pcall(function()
+                    buildRF:InvokeServer(job.name, job.data, nil, nil, anchor, job.cframe, nil, bind)
+                end)
+                pending = pending - 1
+            end)
+        end
+
+        local waitElapsed = 0
+        while pending > 0 and waitElapsed < 6 and isAlive do
+            waitElapsed = waitElapsed + task.wait()
+        end
+    end
+
+    task.wait()
+    local afterCount = playerFolder and #playerFolder:GetChildren() or 0
+    local actuallySpawned = math.max(0, afterCount - beforeCount)
+
+    if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+    return actuallySpawned
 end
 
 local function performTrowelAction(actionType)
@@ -571,6 +662,73 @@ local function performTrowelAction(actionType)
             local humanoid = char and char:FindFirstChildOfClass("Humanoid")
             if not humanoid then return end
 
+            local blocks = getNearbyBlocksForTrowel(50, false)
+            if #blocks == 0 then
+                status.Text = "No blocks nearby!"
+                return
+            end
+
+            local totalBlocks = #blocks
+
+            -- In ScaleHack mode, Copy aims for 10 new clones per block simultaneously:
+            -- 1) Tries 1 TrowelTool call with each block duplicated 10x in the list.
+            -- 2) If server deduplicates (only 1x) or rejects, spawns the remaining copies simultaneously via BuildingTool.RF.
+            if modeName == "ScaleHack" and actionType == "Copy" then
+                local copiesPerBlock = 10
+                local trowelClones = nil
+
+                local tool, wasAutoEquipped = equipToolFast(char, humanoid, {"TrowelTool"})
+                local rf = tool and tool:FindFirstChild("OperationRF")
+
+                if rf then
+                    local sumPos = Vector3.new(0, 0, 0)
+                    local dupBlocks = {}
+                    for _, b in ipairs(blocks) do
+                        sumPos = sumPos + b.PrimaryPart.Position
+                        for _ = 1, copiesPerBlock do
+                            table.insert(dupBlocks, b)
+                        end
+                    end
+
+                    local oldCFrame = CFrame.new(sumPos / totalBlocks)
+                    local newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(1, 6), math.random(-5, 5))
+
+                    status.Text = string.format("Copying %dx10...", totalBlocks)
+
+                    local ok, result = pcall(function()
+                        return rf:InvokeServer(dupBlocks, oldCFrame, newCFrame, "Clone")
+                    end)
+                    if ok and type(result) == "table" and #result > 0 then
+                        trowelClones = result
+                    end
+                end
+
+                local clonedCount = trowelClones and #trowelClones or 0
+                if clonedCount > 0 then
+                    task.wait()
+                    performScaleHackAction("Move", trowelClones)
+                elseif wasAutoEquipped and humanoid then
+                    humanoid:UnequipTools()
+                end
+
+                -- If TrowelTool gave all 10x in 1 call, we're done; otherwise spawn the rest concurrently via BuildingTool.RF
+                local spawnedCount = 0
+                if clonedCount < (totalBlocks * copiesPerBlock) then
+                    local remainingPerBlock = (clonedCount >= totalBlocks) and (copiesPerBlock - 1) or copiesPerBlock
+                    if remainingPerBlock > 0 then
+                        spawnedCount = spawnCopiesSimultaneously(blocks, remainingPerBlock)
+                    end
+                end
+
+                local totalAdded = clonedCount + spawnedCount
+                if totalAdded > 0 then
+                    status.Text = string.format("Copied +%d (%d -> %d)", totalAdded, totalBlocks, totalBlocks + totalAdded)
+                else
+                    status.Text = "Copy Failed!"
+                end
+                return
+            end
+
             local tool, wasAutoEquipped = equipToolFast(char, humanoid, {"TrowelTool"})
             if not tool then
                 status.Text = "Need TrowelTool!"
@@ -581,61 +739,6 @@ local function performTrowelAction(actionType)
             if not rf then
                 status.Text = "Missing OperationRF!"
                 if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
-                return
-            end
-
-            local blocks = getNearbyBlocksForTrowel(50, false)
-            if #blocks == 0 then
-                status.Text = "No blocks nearby!"
-                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
-                return
-            end
-
-            local totalBlocks = #blocks
-
-            -- In ScaleHack mode, Copy clones all blocks twice (1 -> 3 -> 9 -> 27...)
-            -- then immediately scatters all new clones concurrently via ScalingTool.RF
-            if modeName == "ScaleHack" and actionType == "Copy" then
-                local sumPos = Vector3.new(0, 0, 0)
-                for _, b in ipairs(blocks) do
-                    sumPos = sumPos + b.PrimaryPart.Position
-                end
-
-                local oldCFrame = CFrame.new(sumPos / totalBlocks)
-                local allClones = {}
-
-                for clonePass = 1, 2 do
-                    if not isAlive then break end
-                    status.Text = string.format("Cloning pass %d/2 (%d)...", clonePass, totalBlocks)
-
-                    local passCFrame = oldCFrame * CFrame.new(
-                        math.random(-5, 5),
-                        math.random(1, 6),
-                        math.random(-5, 5)
-                    )
-
-                    for attempt = 1, 5 do
-                        if not isAlive then break end
-                        local ok, result = pcall(function()
-                            return rf:InvokeServer(blocks, oldCFrame, passCFrame, "Clone")
-                        end)
-                        if ok and type(result) == "table" and #result > 0 then
-                            for _, cloned in ipairs(result) do
-                                table.insert(allClones, cloned)
-                            end
-                            break
-                        end
-                        task.wait(0.1)
-                    end
-                end
-
-                if #allClones > 0 then
-                    task.wait()
-                    performScaleHackAction("Move", allClones)
-                else
-                    status.Text = "Copy Failed!"
-                    if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
-                end
                 return
             end
 
@@ -651,7 +754,6 @@ local function performTrowelAction(actionType)
             local groupSize = math.ceil(totalBlocks / numGroups)
             local succeeded = 0
             local groupIndex = 0
-            local passes = (actionType == "Copy") and 2 or 1
 
             for startIdx = 1, totalBlocks, groupSize do
                 if not isAlive then break end
@@ -670,39 +772,35 @@ local function performTrowelAction(actionType)
                 end
 
                 if #group > 0 then
+                    status.Text = string.format("%s %d/%d...", actionType, groupIndex, numGroups)
+
                     local oldCFrame = CFrame.new(sumPos / #group)
+                    local newCFrame = oldCFrame
+                    local opMode = actionType
 
-                    for pass = 1, passes do
+                    if actionType == "Move" then
+                        newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(0, 5), math.random(-5, 5))
+                    elseif actionType == "Copy" then
+                        newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(1, 6), math.random(-5, 5))
+                        opMode = "Clone"
+                    elseif actionType == "Rotate" then
+                        newCFrame = oldCFrame * CFrame.Angles(
+                            math.rad(math.random(0, 359)),
+                            math.rad(math.random(0, 359)),
+                            math.rad(math.random(0, 359))
+                        )
+                    end
+
+                    for attempt = 1, 5 do
                         if not isAlive then break end
-                        status.Text = string.format("%s %d/%d...", actionType, groupIndex, numGroups)
-
-                        local newCFrame = oldCFrame
-                        local opMode = actionType
-
-                        if actionType == "Move" then
-                            newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(0, 5), math.random(-5, 5))
-                        elseif actionType == "Copy" then
-                            newCFrame = oldCFrame * CFrame.new(math.random(-5, 5), math.random(1, 6), math.random(-5, 5))
-                            opMode = "Clone"
-                        elseif actionType == "Rotate" then
-                            newCFrame = oldCFrame * CFrame.Angles(
-                                math.rad(math.random(0, 359)),
-                                math.rad(math.random(0, 359)),
-                                math.rad(math.random(0, 359))
-                            )
+                        local ok, result = pcall(function()
+                            return rf:InvokeServer(group, oldCFrame, newCFrame, opMode)
+                        end)
+                        if ok and type(result) == "table" and #result > 0 then
+                            succeeded = succeeded + #result
+                            break
                         end
-
-                        for attempt = 1, 5 do
-                            if not isAlive then break end
-                            local ok, result = pcall(function()
-                                return rf:InvokeServer(group, oldCFrame, newCFrame, opMode)
-                            end)
-                            if ok and type(result) == "table" and #result > 0 then
-                                succeeded = succeeded + #result
-                                break
-                            end
-                            task.wait(0.1)
-                        end
+                        task.wait(0.1)
                     end
                 end
             end
