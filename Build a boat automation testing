@@ -1008,9 +1008,9 @@ local function randomizeBlockProperties()
 
             status.Text = "Randomizing props..."
 
-            local toggleBatches = {}  -- [propName] = {models}
-            local levelBatches = {}   -- [propName] = { [steps] = {models} }
-            local numPlusBatches = {} -- [key] = {name = propName, val = valStr, models = {models}}
+            local toggleBatches = {}
+            local levelBatches = {}
+            local numPlusBatches = {}
 
             if getAllPropsModule then
                 for _, b in ipairs(validBlocks) do
@@ -1045,7 +1045,6 @@ local function randomizeBlockProperties()
                     end
                 end
             else
-                -- Fallback if GetAllSelectedProperties module is unavailable
                 for _, b in ipairs(validBlocks) do
                     if math.random() > 0.5 then
                         toggleBatches["Collision"] = toggleBatches["Collision"] or {}
@@ -1265,7 +1264,7 @@ local function bindNearbyBlocks()
 end
 
 -- ============================================================================
--- EXPERIMENT: TEST INSTALOAD REMOTE DIRECTLY
+-- EXPERIMENT: MULTI-PROBE INSTALOAD REMOTE DIAGNOSTIC
 -- ============================================================================
 local isTestingInsta = false
 
@@ -1275,7 +1274,7 @@ local function tryInstaLoad()
 
     task.spawn(function()
         pcall(function()
-            status.Text = "Testing InstaLoad..."
+            status.Text = "Probing InstaLoad..."
             status.TextColor3 = Color3.fromRGB(255, 220, 100)
 
             local rf = workspace:FindFirstChild("InstaLoadFunction")
@@ -1285,21 +1284,30 @@ local function tryInstaLoad()
                 return
             end
 
-            local ok1, res1, ownerId = pcall(function()
+            local qOk, q1, q2 = pcall(function()
                 return rf:InvokeServer(nil, true)
             end)
-            local ok2, res2 = pcall(function()
-                return rf:InvokeServer(true)
-            end)
+            print("[InstaLoad] Query(nil, true):", qOk, q1, q2, "| Initial:", instaVal.Value)
 
-            task.wait(0.1)
-            print("[InstaLoad Test] Query:", ok1, res1, ownerId, "| Toggle(true):", ok2, res2, "| InstaLoadOn:", instaVal.Value)
+            local probes = {
+                {"(true)", function() return rf:InvokeServer(true) end},
+                {"(true, false)", function() return rf:InvokeServer(true, false) end},
+                {"(true, nil)", function() return rf:InvokeServer(true, nil) end},
+                {"(player)", function() return rf:InvokeServer(player) end},
+            }
+
+            for _, probe in ipairs(probes) do
+                if instaVal.Value == true then break end
+                local pOk, r1, r2 = pcall(probe[2])
+                task.wait(0.05)
+                print("[InstaLoad] Probe " .. probe[1] .. ":", pOk, r1, r2, "| InstaLoadOn:", instaVal.Value)
+            end
 
             if instaVal.Value == true then
                 status.Text = "InstaLoad: ON!"
                 status.TextColor3 = Color3.fromRGB(0, 255, 0)
             else
-                status.Text = "Blocked on Public"
+                status.Text = "Blocked (Public)"
                 status.TextColor3 = Color3.fromRGB(255, 100, 100)
             end
         end)
