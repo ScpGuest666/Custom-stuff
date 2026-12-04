@@ -37,7 +37,6 @@ genv.MyScript_Cleanup = cleanup
 -- MAIN SCRIPT SETUP
 -- ============================================================================
 local Players = game:GetService("Players")
-local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
@@ -75,10 +74,10 @@ status.Text = "Status: Ready"
 status.TextColor3 = Color3.fromRGB(200, 200, 200)
 status.TextScaled = true
 
-local function createButton(parent, name, text, x, y, width, height)
+local function createButton(name, text, x, y, width, height)
     local btn = Instance.new("TextButton")
     btn.Name = name
-    btn.Parent = parent
+    btn.Parent = mainFrame
     btn.Text = text
     btn.Size = UDim2.new(0, width, 0, height)
     btn.Position = UDim2.new(0, x, 0, y)
@@ -91,71 +90,31 @@ local function createButton(parent, name, text, x, y, width, height)
 end
 
 -- Row 1
-local spawnBtn = createButton(mainFrame, "SpawnBtn", "Spawn", 8, 6, 64, 20)
-local randomBtn = createButton(mainFrame, "RandomBtn", "Random", 78, 6, 64, 20)
+local spawnBtn = createButton("SpawnBtn", "Spawn", 8, 6, 64, 20)
+local randomBtn = createButton("RandomBtn", "Random", 78, 6, 64, 20)
 -- Row 2
-local scaleBtn = createButton(mainFrame, "ScaleBtn", "Scale", 8, 29, 64, 20)
-local paintBtn = createButton(mainFrame, "PaintBtn", "Paint", 78, 29, 64, 20)
+local scaleBtn = createButton("ScaleBtn", "Scale", 8, 29, 64, 20)
+local paintBtn = createButton("PaintBtn", "Paint", 78, 29, 64, 20)
 -- Row 3
-local moveBtn = createButton(mainFrame, "MoveBtn", "Move", 8, 52, 64, 20)
-local copyBtn = createButton(mainFrame, "CopyBtn", "Copy", 78, 52, 64, 20)
+local moveBtn = createButton("MoveBtn", "Move", 8, 52, 64, 20)
+local copyBtn = createButton("CopyBtn", "Copy", 78, 52, 64, 20)
 -- Row 4
-local rotateBtn = createButton(mainFrame, "RotateBtn", "Rotate", 8, 75, 64, 20)
-local modeBtn = createButton(mainFrame, "ModeBtn", "Mix (3)", 78, 75, 64, 20)
+local rotateBtn = createButton("RotateBtn", "Rotate", 8, 75, 64, 20)
+local modeBtn = createButton("ModeBtn", "Mix (3)", 78, 75, 64, 20)
 modeBtn.BackgroundColor3 = Color3.fromRGB(65, 65, 95)
--- Row 5 (Fast Save / Fast Load)
-local fastSaveBtn = createButton(mainFrame, "FastSaveBtn", "Fast Save", 8, 98, 64, 20)
-fastSaveBtn.BackgroundColor3 = Color3.fromRGB(55, 95, 75)
-local fastLoadBtn = createButton(mainFrame, "FastLoadBtn", "Fast Load", 78, 98, 64, 20)
-fastLoadBtn.BackgroundColor3 = Color3.fromRGB(55, 85, 115)
+-- Row 5 (Delete + Properties)
+local deleteBtn = createButton("DeleteBtn", "Delete", 8, 98, 64, 20)
+deleteBtn.BackgroundColor3 = Color3.fromRGB(125, 60, 60)
+local propertiesBtn = createButton("PropertiesBtn", "Properties", 78, 98, 64, 20)
+propertiesBtn.BackgroundColor3 = Color3.fromRGB(60, 105, 85)
 -- Row 6 (Bind + InstaLoad)
-local bindBtn = createButton(mainFrame, "BindBtn", "Bind", 8, 121, 64, 19)
+local bindBtn = createButton("BindBtn", "Bind", 8, 121, 64, 19)
 bindBtn.BackgroundColor3 = Color3.fromRGB(50, 110, 125)
-local instaLoadBtn = createButton(mainFrame, "InstaLoadBtn", "InstaLoad", 78, 121, 64, 19)
+local instaLoadBtn = createButton("InstaLoadBtn", "InstaLoad", 78, 121, 64, 19)
 instaLoadBtn.BackgroundColor3 = Color3.fromRGB(95, 75, 50)
 -- Row 7 (Destroy ALWAYS at the very bottom below all other buttons)
-local destroyBtn = createButton(mainFrame, "DestroyBtn", "Destroy", 8, 144, 134, 20)
+local destroyBtn = createButton("DestroyBtn", "Destroy", 8, 144, 134, 20)
 destroyBtn.BackgroundColor3 = Color3.fromRGB(135, 45, 45)
-
--- ============================================================================
--- SIDE PANEL: MENU-STYLE SAVES SLOT BROWSER
--- ============================================================================
-local slotPanel = Instance.new("Frame")
-slotPanel.Name = "SlotPanel"
-slotPanel.Parent = mainFrame
-slotPanel.BackgroundColor3 = Color3.fromRGB(38, 38, 42)
-slotPanel.BorderSizePixel = 0
-slotPanel.Size = UDim2.new(0, 155, 0, 170)
-slotPanel.Position = UDim2.new(1, 4, 0, 0)
-slotPanel.Visible = false
-
-local slotTitle = Instance.new("TextLabel")
-slotTitle.Parent = slotPanel
-slotTitle.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
-slotTitle.BorderSizePixel = 0
-slotTitle.Size = UDim2.new(1, 0, 0, 20)
-slotTitle.Text = "Slot 1"
-slotTitle.TextColor3 = Color3.fromRGB(230, 230, 230)
-slotTitle.TextScaled = true
-
-local slotScroll = Instance.new("ScrollingFrame")
-slotScroll.Parent = slotPanel
-slotScroll.BackgroundColor3 = Color3.fromRGB(30, 30, 34)
-slotScroll.BorderSizePixel = 0
-slotScroll.Position = UDim2.new(0, 4, 0, 23)
-slotScroll.Size = UDim2.new(1, -8, 1, -50)
-slotScroll.ScrollBarThickness = 5
-slotScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-
-local slotLayout = Instance.new("UIListLayout")
-slotLayout.Parent = slotScroll
-slotLayout.Padding = UDim.new(0, 3)
-slotLayout.SortOrder = Enum.SortOrder.LayoutOrder
-
-local saveToSlotBtn = createButton(slotPanel, "SaveToSlotBtn", "Save Plot -> Slot", 4, 146, 107, 20)
-saveToSlotBtn.BackgroundColor3 = Color3.fromRGB(60, 115, 75)
-local closeSlotBtn = createButton(slotPanel, "CloseSlotBtn", "X", 115, 146, 36, 20)
-closeSlotBtn.BackgroundColor3 = Color3.fromRGB(110, 55, 55)
 
 local trowelModes = {"Mix (3)", "Instant (1)", "ScaleHack"}
 local currentModeIndex = 1
@@ -171,10 +130,6 @@ local function getOwnedFolder()
         end
     end)
     return workspace.Blocks:FindFirstChild(ownerName)
-end
-
-local function getPlayerZone()
-    return workspace:FindFirstChild(tostring(player.TeamColor) .. "Zone")
 end
 
 local function equipToolFast(char, humanoid, names)
@@ -212,116 +167,6 @@ local function hasBindChildren(model)
         end
     end
     return false
-end
-
--- ============================================================================
--- PROPERTY INSPECTION VIA GAME'S GetAllSelectedProperties MODULE
--- ============================================================================
-local getAllPropsModule = nil
-pcall(function()
-    local scriptsFolder = ReplicatedStorage:FindFirstChild("Scripts")
-    if scriptsFolder and scriptsFolder:FindFirstChild("GetAllSelectedProperties") then
-        getAllPropsModule = require(scriptsFolder.GetAllSelectedProperties)
-    end
-end)
-
-local propTemplateMap = {
-    ["boolean"] = "PropertyBool",
-    ["level"] = "PropertyLevel",
-    ["number"] = "PropertyNum",
-    ["number+"] = "PropertyNumPlus",
-}
-
-local function getGuiSignature(root)
-    local parts = {}
-    local function walk(obj)
-        if obj:IsA("GuiObject") then
-            local bg = obj.BackgroundColor3
-            table.insert(parts, string.format("%s:%s:%d,%d,%d:%.2f",
-                obj.Name,
-                tostring(obj.Visible),
-                math.round(bg.R * 255), math.round(bg.G * 255), math.round(bg.B * 255),
-                obj.BackgroundTransparency
-            ))
-            if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
-                local tc = obj.TextColor3
-                table.insert(parts, string.format("T=%s(%d,%d,%d)",
-                    obj.Text,
-                    math.round(tc.R * 255), math.round(tc.G * 255), math.round(tc.B * 255)
-                ))
-            elseif obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
-                local ic = obj.ImageColor3
-                table.insert(parts, string.format("I=%s(%d,%d,%d):%.2f",
-                    obj.Image,
-                    math.round(ic.R * 255), math.round(ic.G * 255), math.round(ic.B * 255),
-                    obj.ImageTransparency
-                ))
-            end
-        end
-        for _, child in ipairs(obj:GetChildren()) do
-            walk(child)
-        end
-    end
-    walk(root)
-    return table.concat(parts, "|")
-end
-
-local function readAllBlockProperties(model, propScroll, tempHolder)
-    local propsResult = {}
-    if not getAllPropsModule or not propScroll then
-        return propsResult
-    end
-
-    local ok, propsMap = pcall(getAllPropsModule, {model})
-    if not ok or type(propsMap) ~= "table" then
-        return propsResult
-    end
-
-    for _, propDef in pairs(propsMap) do
-        pcall(function()
-            local pName = propDef.Name
-            local vType = propDef.ValueType
-            local tmplName = propTemplateMap[vType]
-
-            if pName and tmplName and vType ~= "numberReadOnly" then
-                local tmpl = propScroll:FindFirstChild(tmplName)
-                if tmpl then
-                    local tempBtn = tmpl:Clone()
-                    tempBtn.Name = pName
-
-                    -- Safe label lookup (never index .Text.Text if tempBtn itself is a TextButton)
-                    local titleLbl = tempBtn:FindFirstChild("Text")
-                    if titleLbl and (titleLbl:IsA("TextLabel") or titleLbl:IsA("TextBox") or titleLbl:IsA("TextButton")) then
-                        titleLbl.Text = pName
-                    end
-
-                    tempBtn.Visible = true
-                    tempBtn.Parent = tempHolder
-
-                    pcall(propDef.UpdatePropertyButtonFunction, propDef, tempBtn, {model}, player)
-
-                    if vType == "number+" then
-                        local textNum = tempBtn:FindFirstChild("TextNum")
-                        if textNum and (textNum:IsA("TextBox") or textNum:IsA("TextLabel")) then
-                            propsResult[pName] = {
-                                vType = "number+",
-                                val = tostring(textNum.Text)
-                            }
-                        end
-                    else
-                        propsResult[pName] = {
-                            vType = vType,
-                            sig = getGuiSignature(tempBtn)
-                        }
-                    end
-
-                    tempBtn:Destroy()
-                end
-            end
-        end)
-    end
-
-    return propsResult
 end
 
 -- ============================================================================
@@ -1003,6 +848,281 @@ local function performTrowelAction(actionType)
 end
 
 -- ============================================================================
+-- DELETE BUTTON: CLEAR ALL BLOCKS ON PLOT
+-- ============================================================================
+local isDeleting = false
+
+local function deleteAllBlocks()
+    if isDeleting then return end
+    isDeleting = true
+
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local playerFolder = getOwnedFolder()
+            if not playerFolder then
+                status.Text = "No plot found!"
+                return
+            end
+
+            local initialCount = #playerFolder:GetChildren()
+            if initialCount == 0 then
+                status.Text = "Plot already empty!"
+                return
+            end
+
+            local canQuickClear = true
+            pcall(function()
+                local leader = Players:FindFirstChild(player.Team.TeamLeader.Value)
+                if player.Settings.ShareBlocks.Value and leader then
+                    canQuickClear = false
+                end
+            end)
+
+            if canQuickClear and workspace:FindFirstChild("ClearAllPlayersBoatParts") then
+                status.Text = "Clearing " .. initialCount .. " blocks..."
+                pcall(function()
+                    workspace.ClearAllPlayersBoatParts:FireServer()
+                end)
+                local waited = 0
+                while #playerFolder:GetChildren() > 0 and waited < 2.0 and isAlive do
+                    waited = waited + task.wait(0.05)
+                end
+            end
+
+            local remaining = {}
+            for _, b in ipairs(playerFolder:GetChildren()) do
+                if b:IsA("Model") then
+                    table.insert(remaining, b)
+                end
+            end
+
+            if #remaining > 0 and isAlive then
+                local char = player.Character
+                local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    local delTool, delEquipped = equipToolFast(char, humanoid, {"DeleteTool"})
+                    local delRF = delTool and delTool:FindFirstChild("RF")
+                    if delRF then
+                        status.Text = "Deleting " .. #remaining .. " blocks..."
+                        local pending = 0
+                        for _, b in ipairs(remaining) do
+                            pending = pending + 1
+                            task.spawn(function()
+                                pcall(function()
+                                    delRF:InvokeServer(b)
+                                end)
+                                pcall(function() b:Destroy() end)
+                                pending = pending - 1
+                            end)
+                        end
+                        local waited = 0
+                        while pending > 0 and waited < 6 and isAlive do
+                            waited = waited + task.wait()
+                        end
+                    else
+                        status.Text = "Need DeleteTool!"
+                        if delEquipped and humanoid then humanoid:UnequipTools() end
+                        return
+                    end
+                    if delEquipped and humanoid then humanoid:UnequipTools() end
+                end
+            end
+
+            status.Text = "Deleted " .. initialCount .. " blocks!"
+            status.TextColor3 = Color3.fromRGB(255, 110, 110)
+        end)
+
+        if not ok then
+            print("Delete error:", err)
+            status.Text = "Delete Error!"
+        end
+        isDeleting = false
+    end)
+end
+
+-- ============================================================================
+-- PROPERTIES BUTTON: RANDOMIZE EVERY BLOCK'S SUPPORTED PROPERTIES
+-- ============================================================================
+local getAllPropsModule = nil
+pcall(function()
+    local scriptsFolder = ReplicatedStorage:FindFirstChild("Scripts")
+    if scriptsFolder and scriptsFolder:FindFirstChild("GetAllSelectedProperties") then
+        getAllPropsModule = require(scriptsFolder.GetAllSelectedProperties)
+    end
+end)
+
+local isPropBusy = false
+
+local function pickRandomNumberPropValue(propName)
+    local lower = string.lower(propName)
+    if string.find(lower, "transp") then
+        local choices = {"0", "0.25", "0.5", "0.75", "1"}
+        return choices[math.random(1, #choices)]
+    elseif string.find(lower, "angle") or string.find(lower, "rot") then
+        return tostring(math.random(0, 180))
+    elseif string.find(lower, "delay") or string.find(lower, "time") then
+        return string.format("%.1f", math.random(0, 50) / 10)
+    elseif string.find(lower, "speed") or string.find(lower, "torque") or string.find(lower, "power") or string.find(lower, "force") then
+        return tostring(math.random(1, 100))
+    else
+        return tostring(math.random(0, 50))
+    end
+end
+
+local function randomizeBlockProperties()
+    if isPropBusy then return end
+    isPropBusy = true
+
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local char = player.Character
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not humanoid or not rootPart then return end
+
+            local propTool, wasAutoEquipped = equipToolFast(char, humanoid, {"PropertiesTool", "PropertyTool"})
+            local propRF = propTool and propTool:FindFirstChild("SetPropertieRF")
+            if not propRF then
+                status.Text = "Need PropertiesTool!"
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+                return
+            end
+
+            local playerFolder = getOwnedFolder()
+            local validBlocks = {}
+            if playerFolder then
+                for _, b in ipairs(playerFolder:GetChildren()) do
+                    if b:IsA("Model") and b.PrimaryPart then
+                        if (b.PrimaryPart.Position - rootPart.Position).Magnitude <= 50 then
+                            table.insert(validBlocks, b)
+                        end
+                    end
+                end
+            end
+
+            if #validBlocks == 0 then
+                status.Text = "No owned blocks nearby!"
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+                return
+            end
+
+            status.Text = "Randomizing props..."
+
+            local toggleBatches = {}  -- [propName] = {models}
+            local levelBatches = {}   -- [propName] = { [steps] = {models} }
+            local numPlusBatches = {} -- [key] = {name = propName, val = valStr, models = {models}}
+
+            if getAllPropsModule then
+                for _, b in ipairs(validBlocks) do
+                    local mOk, propsMap = pcall(getAllPropsModule, {b})
+                    if mOk and type(propsMap) == "table" then
+                        for _, propDef in pairs(propsMap) do
+                            local pName = propDef.Name
+                            local vType = propDef.ValueType
+                            if pName and vType and vType ~= "numberReadOnly" then
+                                if vType == "boolean" then
+                                    if math.random() > 0.5 then
+                                        if not toggleBatches[pName] then toggleBatches[pName] = {} end
+                                        table.insert(toggleBatches[pName], b)
+                                    end
+                                elseif vType == "level" or vType == "number" then
+                                    local steps = math.random(0, 3)
+                                    if steps > 0 then
+                                        if not levelBatches[pName] then levelBatches[pName] = {} end
+                                        if not levelBatches[pName][steps] then levelBatches[pName][steps] = {} end
+                                        table.insert(levelBatches[pName][steps], b)
+                                    end
+                                elseif vType == "number+" then
+                                    local valStr = pickRandomNumberPropValue(pName)
+                                    local key = pName .. "|" .. valStr
+                                    if not numPlusBatches[key] then
+                                        numPlusBatches[key] = {name = pName, val = valStr, models = {}}
+                                    end
+                                    table.insert(numPlusBatches[key].models, b)
+                                end
+                            end
+                        end
+                    end
+                end
+            else
+                -- Fallback if GetAllSelectedProperties module is unavailable
+                for _, b in ipairs(validBlocks) do
+                    if math.random() > 0.5 then
+                        toggleBatches["Collision"] = toggleBatches["Collision"] or {}
+                        table.insert(toggleBatches["Collision"], b)
+                    end
+                    if math.random() > 0.5 then
+                        toggleBatches["Cast Shadow"] = toggleBatches["Cast Shadow"] or {}
+                        table.insert(toggleBatches["Cast Shadow"], b)
+                    end
+                    local steps = math.random(0, 3)
+                    if steps > 0 then
+                        levelBatches["Transparency"] = levelBatches["Transparency"] or {}
+                        levelBatches["Transparency"][steps] = levelBatches["Transparency"][steps] or {}
+                        table.insert(levelBatches["Transparency"][steps], b)
+                    end
+                end
+            end
+
+            local pending = 0
+            local sentBatches = 0
+
+            for pName, models in pairs(toggleBatches) do
+                pending = pending + 1
+                task.spawn(function()
+                    local sOk = pcall(function()
+                        propRF:InvokeServer(pName, models)
+                    end)
+                    if sOk then sentBatches = sentBatches + 1 end
+                    pending = pending - 1
+                end)
+            end
+
+            for pName, stepGroups in pairs(levelBatches) do
+                for steps, models in pairs(stepGroups) do
+                    pending = pending + 1
+                    task.spawn(function()
+                        for _ = 1, steps do
+                            if not isAlive then break end
+                            pcall(function()
+                                propRF:InvokeServer(pName, models)
+                            end)
+                        end
+                        sentBatches = sentBatches + 1
+                        pending = pending - 1
+                    end)
+                end
+            end
+
+            for _, batch in pairs(numPlusBatches) do
+                pending = pending + 1
+                task.spawn(function()
+                    local sOk = pcall(function()
+                        propRF:InvokeServer(batch.name, batch.models, batch.val)
+                    end)
+                    if sOk then sentBatches = sentBatches + 1 end
+                    pending = pending - 1
+                end)
+            end
+
+            local waitElapsed = 0
+            while pending > 0 and waitElapsed < 6 and isAlive do
+                waitElapsed = waitElapsed + task.wait()
+            end
+
+            status.Text = string.format("Props (%d batches)!", sentBatches)
+            if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+        end)
+
+        if not ok then
+            print("Properties error:", err)
+            status.Text = "Properties Error!"
+        end
+        isPropBusy = false
+    end)
+end
+
+-- ============================================================================
 -- BIND BUTTON: AUTO-BIND NEARBY TARGETS TO NEAREST SEAT / SWITCH
 -- ============================================================================
 local isBinding = false
@@ -1145,7 +1265,7 @@ local function bindNearbyBlocks()
 end
 
 -- ============================================================================
--- EXPERIMENT 1: TEST INSTALOAD REMOTE DIRECTLY
+-- EXPERIMENT: TEST INSTALOAD REMOTE DIRECTLY
 -- ============================================================================
 local isTestingInsta = false
 
@@ -1184,820 +1304,6 @@ local function tryInstaLoad()
             end
         end)
         isTestingInsta = false
-    end)
-end
-
--- ============================================================================
--- EXPERIMENT 2: SLOT BROWSER, CLEAR PLOT, SNAPSHOT & FAST LOAD
--- ============================================================================
-local slotCache = {}
-local selectedSlotExt = ""
-local selectedSlotLabel = "Slot 1"
-local isFastBusy = false
-
-local function getSlotFileName(ext)
-    local safeExt = (ext == "" and "1") or ext
-    return "babft_slot_" .. safeExt .. ".json"
-end
-
-local function loadSlotFromDisk(ext)
-    if slotCache[ext] then return slotCache[ext] end
-    if type(isfile) == "function" and type(readfile) == "function" then
-        local fileName = getSlotFileName(ext)
-        local ok, data = pcall(function()
-            if isfile(fileName) then
-                return HttpService:JSONDecode(readfile(fileName))
-            end
-            return nil
-        end)
-        if ok and type(data) == "table" and type(data.blocks) == "table" and #data.blocks > 0 then
-            slotCache[ext] = data
-            return data
-        end
-    end
-    return nil
-end
-
-local function saveSlotToDisk(ext, data)
-    slotCache[ext] = data
-    if type(writefile) == "function" then
-        pcall(function()
-            writefile(getSlotFileName(ext), HttpService:JSONEncode(data))
-        end)
-    end
-end
-
-local function snapshotCurrentPlot()
-    local playerFolder = getOwnedFolder()
-    local zone = getPlayerZone()
-    if not playerFolder or not zone then return nil, "No plot/zone found!" end
-
-    local blockModels = {}
-    local modelToIdx = {}
-
-    for _, b in ipairs(playerFolder:GetChildren()) do
-        if b:IsA("Model") and b.PrimaryPart then
-            local idx = #blockModels + 1
-            blockModels[idx] = b
-            modelToIdx[b] = idx
-        end
-    end
-
-    if #blockModels == 0 then
-        return nil, "Plot is empty!"
-    end
-
-    local propGui = player.PlayerGui:FindFirstChild("PropertiesToolDisplayGui")
-    local propScroll = propGui and propGui:FindFirstChild("ScrollingFrame")
-    local tempHolder = Instance.new("Frame")
-    tempHolder.Visible = false
-    tempHolder.Parent = screenGui
-
-    local savedBlocks = {}
-    local savedBindings = {}
-    local seenPairs = {}
-
-    for idx, b in ipairs(blockModels) do
-        if idx % 50 == 0 then task.wait() end
-        local pp = b.PrimaryPart
-        local relCF = zone.CFrame:ToObjectSpace(pp.CFrame)
-        local sz = pp.Size
-        local col = pp.Color
-        local allProps = readAllBlockProperties(b, propScroll, tempHolder)
-
-        table.insert(savedBlocks, {
-            name = b.Name,
-            relCF = {relCF:GetComponents()},
-            size = {sz.X, sz.Y, sz.Z},
-            color = {col.R, col.G, col.B},
-            anchored = pp.Anchored,
-            canCollide = pp.CanCollide,
-            castShadow = pp.CastShadow,
-            transparency = math.floor(pp.Transparency * 100 + 0.5) / 100,
-            props = allProps,
-            isScalable = (string.find(b.Name, "Block") ~= nil)
-        })
-
-        for _, child in ipairs(b:GetChildren()) do
-            local ctrlIdx, tgtIdx = nil, nil
-
-            if child:IsA("Beam") and child.Attachment1 and child.Attachment1.Parent then
-                local otherModel = child.Attachment1.Parent.Parent
-                if otherModel and modelToIdx[otherModel] then
-                    ctrlIdx = idx
-                    tgtIdx = modelToIdx[otherModel]
-                end
-            elseif child:IsA("ObjectValue") and child.Name == "ControllerRef" and child.Value and modelToIdx[child.Value] then
-                local otherModel = child.Value
-                if hasBindChildren(b) and not hasBindChildren(otherModel) then
-                    tgtIdx = idx
-                    ctrlIdx = modelToIdx[otherModel]
-                elseif hasBindChildren(otherModel) then
-                    ctrlIdx = idx
-                    tgtIdx = modelToIdx[otherModel]
-                end
-            end
-
-            if ctrlIdx and tgtIdx and ctrlIdx ~= tgtIdx then
-                local pairKey = tostring(ctrlIdx) .. "->" .. tostring(tgtIdx)
-                if not seenPairs[pairKey] then
-                    seenPairs[pairKey] = true
-                    local tgtModel = blockModels[tgtIdx]
-                    local keyMap = {}
-                    for _, bindObj in ipairs(tgtModel:GetChildren()) do
-                        if string.sub(bindObj.Name, 1, 4) == "Bind" and bindObj.Name ~= "BindingSB" and bindObj:FindFirstChild("ActionName") and bindObj:IsA("IntValue") then
-                            local kVal = bindObj.Value
-                            if kVal == -1 and bindObj:FindFirstChild("DefaultInputKeyCode") then
-                                kVal = bindObj.DefaultInputKeyCode.Value
-                            end
-                            keyMap[bindObj.ActionName.Value] = kVal
-                        end
-                    end
-                    table.insert(savedBindings, {
-                        ctrlIdx = ctrlIdx,
-                        targetIdx = tgtIdx,
-                        keyMap = keyMap
-                    })
-                end
-            end
-        end
-    end
-
-    tempHolder:Destroy()
-
-    return {
-        blocks = savedBlocks,
-        bindings = savedBindings
-    }, nil
-end
-
-local function clearPlotBeforeLoad()
-    local playerFolder = getOwnedFolder()
-    if not playerFolder or #playerFolder:GetChildren() == 0 then return true end
-
-    status.Text = "Clearing plot..."
-    local canQuickClear = true
-    pcall(function()
-        local leader = game.Players:FindFirstChild(player.Team.TeamLeader.Value)
-        if player.Settings.ShareBlocks.Value and leader then
-            canQuickClear = false
-        end
-    end)
-
-    if canQuickClear and workspace:FindFirstChild("ClearAllPlayersBoatParts") then
-        pcall(function()
-            workspace.ClearAllPlayersBoatParts:FireServer()
-        end)
-        local waited = 0
-        while #playerFolder:GetChildren() > 0 and waited < 2.5 and isAlive do
-            waited = waited + task.wait(0.05)
-        end
-        task.wait(0.2)
-    end
-
-    local remaining = {}
-    for _, b in ipairs(playerFolder:GetChildren()) do
-        if b:IsA("Model") then
-            table.insert(remaining, b)
-        end
-    end
-
-    if #remaining > 0 and isAlive then
-        local char = player.Character
-        local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-        if humanoid then
-            local delTool, delEquipped = equipToolFast(char, humanoid, {"DeleteTool"})
-            local delRF = delTool and delTool:FindFirstChild("RF")
-            if delRF then
-                status.Text = "Deleting " .. #remaining .. " blocks..."
-                local pending = 0
-                for _, b in ipairs(remaining) do
-                    pending = pending + 1
-                    task.spawn(function()
-                        pcall(function()
-                            delRF:InvokeServer(b)
-                        end)
-                        pcall(function() b:Destroy() end)
-                        pending = pending - 1
-                    end)
-                end
-                local waited = 0
-                while pending > 0 and waited < 5 and isAlive do
-                    waited = waited + task.wait()
-                end
-            end
-            if delEquipped and humanoid then humanoid:UnequipTools() end
-        end
-    end
-
-    task.wait(0.1)
-    return true
-end
-
-local function refreshSlotList()
-    for _, child in ipairs(slotScroll:GetChildren()) do
-        if child:IsA("TextButton") then
-            child:Destroy()
-        end
-    end
-
-    local otherData = player:FindFirstChild("OtherData")
-    local slotColors = {
-        [0] = Color3.fromRGB(62, 93, 156),
-        [1] = Color3.fromRGB(133, 79, 181),
-        [2] = Color3.fromRGB(139, 73, 90),
-        [3] = Color3.fromRGB(57, 136, 69),
-        [4] = Color3.fromRGB(57, 63, 91),
-    }
-
-    local slotEntries = {}
-    local idx = 1
-    while idx <= 200 do
-        if idx == 1 or idx == 2 or idx == 3 or (otherData and otherData:FindFirstChild("Slot" .. tostring(idx))) then
-            local ext = (idx == 1) and "" or tostring(idx)
-            local nameObj = otherData and otherData:FindFirstChild("NameOfSlot" .. ext)
-            local colObj = otherData and otherData:FindFirstChild("CurCol" .. ext)
-            local orderObj = otherData and otherData:FindFirstChild("Slot" .. ext .. "Order")
-            local ordVal = (orderObj and tonumber(orderObj.Value)) or idx
-            table.insert(slotEntries, {
-                ext = ext,
-                label = (nameObj and nameObj.Value ~= "") and tostring(nameObj.Value) or ("Slot " .. idx),
-                color = (colObj and slotColors[colObj.Value]) or slotColors[0],
-                order = ordVal
-            })
-            idx = idx + 1
-        else
-            break
-        end
-    end
-
-    if otherData and otherData:FindFirstChild("SlotStar") then
-        local nameObj = otherData:FindFirstChild("NameOfSlotStar")
-        table.insert(slotEntries, {
-            ext = "Star",
-            label = (nameObj and nameObj.Value ~= "") and ("* " .. tostring(nameObj.Value)) or "* Star Slot",
-            color = Color3.fromRGB(165, 130, 45),
-            order = 9998
-        })
-    end
-
-    table.insert(slotEntries, {
-        ext = "AutoSave",
-        label = "AutoSave",
-        color = Color3.fromRGB(85, 85, 95),
-        order = 9999
-    })
-
-    table.sort(slotEntries, function(a, b) return a.order < b.order end)
-
-    local totalH = 0
-    for i, s in ipairs(slotEntries) do
-        local isCached = (loadSlotFromDisk(s.ext) ~= nil)
-        local btn = Instance.new("TextButton")
-        btn.Name = "SlotBtn_" .. (s.ext == "" and "1" or s.ext)
-        btn.Parent = slotScroll
-        btn.LayoutOrder = i
-        btn.Size = UDim2.new(1, -6, 0, 22)
-        btn.BackgroundColor3 = s.color
-        btn.BorderSizePixel = (selectedSlotExt == s.ext) and 2 or 0
-        btn.BorderColor3 = Color3.fromRGB(255, 255, 0)
-        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        btn.TextScaled = true
-        btn.Text = (isCached and "[F] " or "[M] ") .. s.label
-
-        btn.MouseButton1Click:Connect(function()
-            selectedSlotExt = s.ext
-            selectedSlotLabel = s.label
-            slotTitle.Text = s.label .. (loadSlotFromDisk(s.ext) and " [Cached]" or " [Menu]")
-            status.Text = "Slot: " .. s.label
-            refreshSlotList()
-        end)
-
-        totalH = totalH + 25
-    end
-
-    slotScroll.CanvasSize = UDim2.new(0, 0, 0, totalH)
-end
-
-local function fastSaveToSelectedSlot()
-    if isFastBusy then return end
-    isFastBusy = true
-
-    task.spawn(function()
-        local ok, err = pcall(function()
-            status.Text = "Snapshotting..."
-            local data, errMsg = snapshotCurrentPlot()
-            if not data then
-                status.Text = errMsg or "Save failed!"
-                return
-            end
-
-            saveSlotToDisk(selectedSlotExt, data)
-            slotTitle.Text = selectedSlotLabel .. " [Cached]"
-            status.Text = string.format("Saved %d -> %s!", #data.blocks, selectedSlotLabel)
-            status.TextColor3 = Color3.fromRGB(120, 255, 160)
-            refreshSlotList()
-        end)
-        if not ok then
-            print("FastSave error:", err)
-            status.Text = "FastSave Error!"
-        end
-        isFastBusy = false
-    end)
-end
-
-local function importAndCacheFromMenuSlot(slotExt, slotLabel)
-    status.Text = "Importing " .. slotLabel .. "..."
-    local playerFolder = getOwnedFolder()
-    local loadRemote = workspace:FindFirstChild("LoadBoatData")
-    local offEvent = workspace:FindFirstChild("TurnOffLoadingEvent")
-    if not loadRemote then
-        status.Text = "Missing LoadBoatData!"
-        return false
-    end
-
-    local done = false
-    local conns = {}
-    if offEvent then
-        table.insert(conns, offEvent.OnClientEvent:Connect(function()
-            done = true
-        end))
-    end
-    table.insert(conns, loadRemote.OnClientEvent:Connect(function()
-        done = true
-    end))
-
-    loadRemote:FireServer(slotExt, 0)
-
-    local waited = 0
-    local lastCount = 0
-    local idleTime = 0
-    while not done and waited < 45 and isAlive do
-        local dt = task.wait(0.25)
-        waited = waited + dt
-        local curCount = playerFolder and #playerFolder:GetChildren() or 0
-        if curCount ~= lastCount then
-            lastCount = curCount
-            idleTime = 0
-        else
-            idleTime = idleTime + dt
-        end
-        -- Don't hang 45s if slot is empty or rejected
-        if curCount == 0 and idleTime >= 5 then
-            break
-        end
-    end
-    for _, c in ipairs(conns) do
-        pcall(function() c:Disconnect() end)
-    end
-
-    task.wait(0.3)
-    if not playerFolder or #playerFolder:GetChildren() == 0 then
-        status.Text = "Slot empty/blocked!"
-        return false
-    end
-
-    local snap = snapshotCurrentPlot()
-    if snap and #snap.blocks > 0 then
-        saveSlotToDisk(slotExt, snap)
-        slotTitle.Text = slotLabel .. " [Cached]"
-        refreshSlotList()
-        status.Text = string.format("Cached %d! Next=Fast", #snap.blocks)
-        status.TextColor3 = Color3.fromRGB(120, 255, 160)
-        return true
-    end
-    return false
-end
-
-local function applyAllSavedProperties(propRF, matchedByJob, jobs)
-    local propGui = player.PlayerGui:FindFirstChild("PropertiesToolDisplayGui")
-    local propScroll = propGui and propGui:FindFirstChild("ScrollingFrame")
-
-    if getAllPropsModule and propScroll then
-        local tempHolder = Instance.new("Frame")
-        tempHolder.Visible = false
-        tempHolder.Parent = screenGui
-
-        local numPlusBatches = {}
-        local cycleTasks = {}
-
-        for i, model in pairs(matchedByJob) do
-            local savedProps = jobs[i].props
-            if savedProps and next(savedProps) then
-                local currentProps = readAllBlockProperties(model, propScroll, tempHolder)
-                for propName, savedInfo in pairs(savedProps) do
-                    local curInfo = currentProps[propName]
-                    if curInfo then
-                        if savedInfo.vType == "number+" then
-                            if curInfo.val ~= savedInfo.val then
-                                local key = propName .. "|" .. tostring(savedInfo.val)
-                                if not numPlusBatches[key] then
-                                    numPlusBatches[key] = {name = propName, val = savedInfo.val, models = {}}
-                                end
-                                table.insert(numPlusBatches[key].models, model)
-                            end
-                        else
-                            if curInfo.sig ~= savedInfo.sig then
-                                table.insert(cycleTasks, {
-                                    model = model,
-                                    propName = propName,
-                                    targetSig = savedInfo.sig,
-                                    lastSig = curInfo.sig
-                                })
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        local pending = 0
-        for _, batch in pairs(numPlusBatches) do
-            pending = pending + 1
-            task.spawn(function()
-                pcall(function()
-                    propRF:InvokeServer(batch.name, batch.models, batch.val)
-                end)
-                pending = pending - 1
-            end)
-        end
-        local waitElapsed = 0
-        while pending > 0 and waitElapsed < 6 and isAlive do
-            waitElapsed = waitElapsed + task.wait()
-        end
-
-        for _ = 1, 8 do
-            if #cycleTasks == 0 or not isAlive then break end
-
-            local byProp = {}
-            local anyProp = false
-            for _, taskItem in ipairs(cycleTasks) do
-                if not byProp[taskItem.propName] then
-                    byProp[taskItem.propName] = {}
-                end
-                table.insert(byProp[taskItem.propName], taskItem.model)
-                anyProp = true
-            end
-
-            if not anyProp then break end
-
-            local cyclePending = 0
-            for propName, modelsList in pairs(byProp) do
-                cyclePending = cyclePending + 1
-                task.spawn(function()
-                    pcall(function()
-                        propRF:InvokeServer(propName, modelsList)
-                    end)
-                    cyclePending = cyclePending - 1
-                end)
-            end
-
-            local cycleWait = 0
-            while cyclePending > 0 and cycleWait < 6 and isAlive do
-                cycleWait = cycleWait + task.wait()
-            end
-            task.wait()
-
-            local nextCycleTasks = {}
-            local refreshedCache = {}
-            for _, taskItem in ipairs(cycleTasks) do
-                local m = taskItem.model
-                if not refreshedCache[m] then
-                    refreshedCache[m] = readAllBlockProperties(m, propScroll, tempHolder)
-                end
-                local curInfo = refreshedCache[m][taskItem.propName]
-                if curInfo and curInfo.sig ~= taskItem.targetSig and curInfo.sig ~= taskItem.lastSig then
-                    taskItem.lastSig = curInfo.sig
-                    table.insert(nextCycleTasks, taskItem)
-                end
-            end
-            cycleTasks = nextCycleTasks
-        end
-
-        tempHolder:Destroy()
-        return
-    end
-
-    local collisionTargets, shadowTargets, transparencyTargets = {}, {}, {}
-    for i, model in pairs(matchedByJob) do
-        local job = jobs[i]
-        local pp = model and model.PrimaryPart
-        if pp then
-            if pp.CanCollide ~= job.canCollide then table.insert(collisionTargets, model) end
-            if pp.CastShadow ~= job.castShadow then table.insert(shadowTargets, model) end
-            if math.abs(pp.Transparency - job.transparency) >= 0.05 then
-                table.insert(transparencyTargets, {model = model, target = job.transparency})
-            end
-        end
-    end
-
-    if #collisionTargets > 0 then pcall(function() propRF:InvokeServer("Collision", collisionTargets) end) end
-    if #shadowTargets > 0 then pcall(function() propRF:InvokeServer("Cast Shadow", shadowTargets) end) end
-    if #transparencyTargets > 0 then
-        for _ = 1, 4 do
-            local remainingTrans = {}
-            for _, item in ipairs(transparencyTargets) do
-                local pp = item.model and item.model.PrimaryPart
-                if pp and math.abs(pp.Transparency - item.target) >= 0.05 then
-                    table.insert(remainingTrans, item.model)
-                end
-            end
-            if #remainingTrans == 0 then break end
-            pcall(function() propRF:InvokeServer("Transparency", remainingTrans) end)
-            task.wait()
-        end
-    end
-end
-
-local function fastLoadSelectedSlot()
-    if isFastBusy then return end
-    isFastBusy = true
-
-    task.spawn(function()
-        local ok, err = pcall(function()
-            local char = player.Character
-            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-            local playerFolder = getOwnedFolder()
-            local zone = getPlayerZone()
-            local playerData = player:FindFirstChild("Data")
-            if not humanoid or not playerFolder or not zone or not playerData then
-                status.Text = "Missing player/zone!"
-                return
-            end
-
-            local cached = loadSlotFromDisk(selectedSlotExt)
-
-            -- If this Menu slot hasn't been cached locally yet, let LoadBoatData load & cache it once
-            if not cached then
-                importAndCacheFromMenuSlot(selectedSlotExt, selectedSlotLabel)
-                return
-            end
-
-            -- Clear existing blocks before rebuilding from local Fast-Save cache
-            clearPlotBeforeLoad()
-
-            local savedBlocks = cached.blocks
-            local savedBindings = cached.bindings or {}
-
-            local buildTool = equipToolFast(char, humanoid, {"BuildingTool"})
-            if not buildTool or not buildTool:FindFirstChild("RF") then
-                status.Text = "Need BuildingTool!"
-                return
-            end
-            local buildRF = buildTool:FindFirstChild("RF")
-
-            local jobs = {}
-            for idx, entry in ipairs(savedBlocks) do
-                if type(entry.relCF) == "table" and #entry.relCF == 12 then
-                    local dataObj = playerData:FindFirstChild(entry.name)
-                    if dataObj and dataObj.Value > 0 then
-                        local relCF = CFrame.new(table.unpack(entry.relCF))
-                        local worldCF = zone.CFrame * relCF
-                        table.insert(jobs, {
-                            savedIdx = idx,
-                            name = entry.name,
-                            data = dataObj.Value,
-                            worldCF = worldCF,
-                            size = Vector3.new(entry.size[1], entry.size[2], entry.size[3]),
-                            color = Color3.new(entry.color[1], entry.color[2], entry.color[3]),
-                            anchored = (entry.anchored ~= false),
-                            canCollide = (entry.canCollide ~= false),
-                            castShadow = (entry.castShadow ~= false),
-                            transparency = entry.transparency or 0,
-                            props = entry.props,
-                            isScalable = entry.isScalable,
-                            directModel = nil
-                        })
-                    end
-                end
-            end
-
-            if #jobs == 0 then
-                status.Text = "No owned blocks to load!"
-                if humanoid then humanoid:UnequipTools() end
-                return
-            end
-
-            local spawnedModels = {}
-            local childConn = playerFolder.ChildAdded:Connect(function(child)
-                table.insert(spawnedModels, child)
-            end)
-
-            -- Step 1: Concurrent placement via BuildingTool.RF
-            local waveSize = 150
-            for waveStart = 1, #jobs, waveSize do
-                if not isAlive then break end
-                local waveEnd = math.min(waveStart + waveSize - 1, #jobs)
-                status.Text = string.format("Loading %d-%d/%d...", waveStart, waveEnd, #jobs)
-
-                local pending = 0
-                for i = waveStart, waveEnd do
-                    local job = jobs[i]
-                    pending = pending + 1
-                    task.spawn(function()
-                        local callOk, res = pcall(function()
-                            return buildRF:InvokeServer(job.name, job.data, nil, nil, job.anchored, job.worldCF, nil, false)
-                        end)
-                        if callOk and typeof(res) == "Instance" and res:IsA("Model") then
-                            job.directModel = res
-                        end
-                        pending = pending - 1
-                    end)
-                end
-
-                local waitElapsed = 0
-                while pending > 0 and waitElapsed < 8 and isAlive do
-                    waitElapsed = waitElapsed + task.wait()
-                end
-            end
-
-            task.wait(0.1)
-            childConn:Disconnect()
-
-            local matchedByJob = {}
-            local modelBySavedIdx = {}
-            local usedModels = {}
-
-            for i, job in ipairs(jobs) do
-                if job.directModel and job.directModel.Parent == playerFolder then
-                    matchedByJob[i] = job.directModel
-                    modelBySavedIdx[job.savedIdx] = job.directModel
-                    usedModels[job.directModel] = true
-                end
-            end
-
-            for _, model in ipairs(spawnedModels) do
-                if not usedModels[model] and model.Parent == playerFolder and model:IsA("Model") and model.PrimaryPart then
-                    local bestIdx = nil
-                    local bestDist = 2.0
-                    local pos = model.PrimaryPart.Position
-                    for i, job in ipairs(jobs) do
-                        if not matchedByJob[i] and job.name == model.Name then
-                            local d = (pos - job.worldCF.Position).Magnitude
-                            if d < bestDist then
-                                bestDist = d
-                                bestIdx = i
-                            end
-                        end
-                    end
-                    if bestIdx then
-                        matchedByJob[bestIdx] = model
-                        modelBySavedIdx[jobs[bestIdx].savedIdx] = model
-                        usedModels[model] = true
-                    end
-                end
-            end
-
-            local placedCount = 0
-            local scaleTargets = {}
-            local paintPayload = {}
-
-            for i, model in pairs(matchedByJob) do
-                placedCount = placedCount + 1
-                local job = jobs[i]
-                local pp = model and model.PrimaryPart
-                if pp then
-                    if job.isScalable and (pp.Size - job.size).Magnitude > 0.01 then
-                        table.insert(scaleTargets, {model = model, size = job.size, cframe = job.worldCF})
-                    end
-                    if (Vector3.new(pp.Color.R, pp.Color.G, pp.Color.B) -
-                        Vector3.new(job.color.R, job.color.G, job.color.B)).Magnitude > 0.01 then
-                        table.insert(paintPayload, {model, job.color})
-                        for _, part in ipairs(model:GetDescendants()) do
-                            if part:IsA("BasePart") then part.Color = job.color end
-                        end
-                    end
-                end
-            end
-
-            -- Step 2: Concurrent ScalingTool.RF wave
-            local scaledCount = 0
-            if #scaleTargets > 0 and isAlive then
-                local scaleTool = equipToolFast(char, humanoid, {"ScalingTool", "ScaleTool"})
-                local scaleRF = scaleTool and scaleTool:FindFirstChild("RF")
-                if scaleRF then
-                    status.Text = "Resizing " .. #scaleTargets .. " blocks..."
-                    for _, t in ipairs(scaleTargets) do
-                        t.model.PrimaryPart:BreakJoints()
-                        t.model.PrimaryPart.Anchored = true
-                    end
-                    task.wait()
-
-                    local pending = 0
-                    for _, t in ipairs(scaleTargets) do
-                        t.model.PrimaryPart.CFrame = t.cframe
-                        t.model.PrimaryPart.Size = t.size
-                        pending = pending + 1
-                        task.spawn(function()
-                            local sOk = pcall(function()
-                                scaleRF:InvokeServer(t.model, t.size, t.cframe)
-                            end)
-                            if sOk then scaledCount = scaledCount + 1 end
-                            pending = pending - 1
-                        end)
-                    end
-
-                    local waitElapsed = 0
-                    while pending > 0 and waitElapsed < 6 and isAlive do
-                        waitElapsed = waitElapsed + task.wait()
-                    end
-                end
-            end
-
-            -- Step 3: Single PaintingTool.RF call
-            if #paintPayload > 0 and isAlive then
-                local paintTool = equipToolFast(char, humanoid, {"PaintingTool", "PaintTool"})
-                local paintRF = paintTool and paintTool:FindFirstChild("RF")
-                if paintRF then
-                    status.Text = "Painting " .. #paintPayload .. " blocks..."
-                    pcall(function() paintRF:InvokeServer(paintPayload) end)
-                end
-            end
-
-            -- Step 4: Restore ALL Properties concurrently via PropertiesTool.SetPropertieRF
-            if placedCount > 0 and isAlive then
-                local propTool = equipToolFast(char, humanoid, {"PropertiesTool", "PropertyTool"})
-                local propRF = propTool and propTool:FindFirstChild("SetPropertieRF")
-                if propRF then
-                    status.Text = "Applying properties..."
-                    applyAllSavedProperties(propRF, matchedByJob, jobs)
-                end
-            end
-
-            -- Step 5: Restore ALL Bindings concurrently via BindingTool.RF
-            if #savedBindings > 0 and isAlive then
-                local bindTool = equipToolFast(char, humanoid, {"BindingTool", "BindTool"})
-                local bindRF = bindTool and bindTool:FindFirstChild("RF")
-                if bindRF then
-                    status.Text = "Binding (" .. #savedBindings .. ")..."
-                    local groupedByCtrl = {}
-                    for _, bEntry in ipairs(savedBindings) do
-                        local ctrl = modelBySavedIdx[bEntry.ctrlIdx]
-                        local tgt = modelBySavedIdx[bEntry.targetIdx]
-                        if ctrl and tgt then
-                            if not groupedByCtrl[ctrl] then
-                                groupedByCtrl[ctrl] = {targets = {}, keyMap = {}}
-                            end
-                            table.insert(groupedByCtrl[ctrl].targets, tgt)
-                            if bEntry.keyMap then
-                                for act, code in pairs(bEntry.keyMap) do
-                                    groupedByCtrl[ctrl].keyMap[act] = code
-                                end
-                            end
-                        end
-                    end
-
-                    local bindPending = 0
-                    for ctrlModel, info in pairs(groupedByCtrl) do
-                        local bindsTable = {}
-                        for _, tgtModel in ipairs(info.targets) do
-                            for _, child in ipairs(tgtModel:GetChildren()) do
-                                if string.sub(child.Name, 1, 4) == "Bind" and child.Name ~= "BindingSB" and child:FindFirstChild("ActionName") then
-                                    local act = child.ActionName.Value
-                                    if not bindsTable[act] then bindsTable[act] = {} end
-                                    table.insert(bindsTable[act], child)
-                                end
-                            end
-                        end
-                        if next(bindsTable) then
-                            local hasSeatInput = ctrlModel:HasTag("SeatInput")
-                            local keysToSend = hasSeatInput and info.keyMap or {}
-                            bindPending = bindPending + 1
-                            task.spawn(function()
-                                pcall(function()
-                                    bindRF:InvokeServer(bindsTable, {ctrlModel}, keysToSend, false, hasSeatInput)
-                                end)
-                                bindPending = bindPending - 1
-                            end)
-                        end
-                    end
-
-                    local waitElapsed = 0
-                    while bindPending > 0 and waitElapsed < 6 and isAlive do
-                        waitElapsed = waitElapsed + task.wait()
-                    end
-                end
-            end
-
-            if humanoid then humanoid:UnequipTools() end
-
-            print(string.format("[FastLoad] Placed: %d/%d | Scaled: %d/%d | Painted: %d",
-                placedCount, #jobs, scaledCount, #scaleTargets, #paintPayload))
-
-            if placedCount > 0 then
-                status.Text = string.format("Loaded %d/%d!", placedCount, #jobs)
-                status.TextColor3 = Color3.fromRGB(0, 255, 150)
-            else
-                status.Text = "Load Blocked (0/" .. #jobs .. ")"
-                status.TextColor3 = Color3.fromRGB(255, 100, 100)
-            end
-        end)
-
-        if not ok then
-            print("FastLoad error:", err)
-            status.Text = "FastLoad Error!"
-        end
-        isFastBusy = false
     end)
 end
 
@@ -2049,27 +1355,16 @@ local function onModeClicked()
     modeBtn.Text = trowelModes[currentModeIndex]
 end
 
-local function onFastSaveClicked()
-    pcall(function()
-        slotPanel.Visible = not slotPanel.Visible
-        if slotPanel.Visible then
-            local screenW = screenGui.AbsoluteSize.X
-            if screenW > 0 and (mainFrame.AbsolutePosition.X + mainFrame.AbsoluteSize.X + 165 > screenW) then
-                slotPanel.Position = UDim2.new(0, -159, 0, 0)
-            else
-                slotPanel.Position = UDim2.new(1, 4, 0, 0)
-            end
-            slotTitle.Text = selectedSlotLabel .. (loadSlotFromDisk(selectedSlotExt) and " [Cached]" or " [Menu]")
-            status.Text = "Pick slot & Save/Load"
-            refreshSlotList()
-        end
-    end)
+local function onDeleteClicked()
+    status.Text = "Status: Deleting..."
+    status.TextColor3 = Color3.fromRGB(255, 110, 110)
+    deleteAllBlocks()
 end
 
-local function onFastLoadClicked()
-    status.Text = "Fast loading..."
-    status.TextColor3 = Color3.fromRGB(100, 200, 255)
-    fastLoadSelectedSlot()
+local function onPropertiesClicked()
+    status.Text = "Status: Properties..."
+    status.TextColor3 = Color3.fromRGB(120, 255, 190)
+    randomizeBlockProperties()
 end
 
 local function onBindClicked()
@@ -2086,10 +1381,8 @@ registerCleanup(moveBtn.MouseButton1Click:Connect(onMoveClicked))
 registerCleanup(copyBtn.MouseButton1Click:Connect(onCopyClicked))
 registerCleanup(rotateBtn.MouseButton1Click:Connect(onRotateClicked))
 registerCleanup(modeBtn.MouseButton1Click:Connect(onModeClicked))
-registerCleanup(fastSaveBtn.MouseButton1Click:Connect(onFastSaveClicked))
-registerCleanup(saveToSlotBtn.MouseButton1Click:Connect(fastSaveToSelectedSlot))
-registerCleanup(closeSlotBtn.MouseButton1Click:Connect(function() slotPanel.Visible = false end))
-registerCleanup(fastLoadBtn.MouseButton1Click:Connect(onFastLoadClicked))
+registerCleanup(deleteBtn.MouseButton1Click:Connect(onDeleteClicked))
+registerCleanup(propertiesBtn.MouseButton1Click:Connect(onPropertiesClicked))
 registerCleanup(bindBtn.MouseButton1Click:Connect(onBindClicked))
 registerCleanup(instaLoadBtn.MouseButton1Click:Connect(tryInstaLoad))
 registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
