@@ -1,4 +1,3 @@
-
 -- ============================================================================
 -- PREVIOUS SCRIPT INSTANCE KILL SWITCH & CLEANUP MANAGER
 -- ============================================================================
@@ -46,6 +45,40 @@ end
 local FOLDER_NAME = "RobloxR64Noob_Builder"
 local OBJ_URL = "https://raw.githubusercontent.com/ScpGuest666/Image-loader/refs/heads/main/Noob.obj"
 local COLOR_RADIUS = 30
+
+local buildSpeedModes = {
+    {
+        label = "Mode: Normal",
+        color = Color3.fromRGB(70, 100, 140),
+        chunkSize = 60,
+        maxInFlight = 60,
+        pollStep = 0.03,
+        stallTimeout = 2.0,
+        betweenChunkDelay = 0.02,
+        yieldEvery = 60
+    },
+    {
+        label = "Mode: Fast",
+        color = Color3.fromRGB(0, 150, 210),
+        chunkSize = 400,
+        maxInFlight = 200,
+        pollStep = 0,
+        stallTimeout = 0.8,
+        betweenChunkDelay = 0,
+        yieldEvery = 150
+    },
+    {
+        label = "Mode: Turbo",
+        color = Color3.fromRGB(220, 90, 20),
+        chunkSize = 100000,
+        maxInFlight = 400,
+        pollStep = 0,
+        stallTimeout = 0.6,
+        betweenChunkDelay = 0,
+        yieldEvery = 250
+    }
+}
+local currentBuildModeIndex = 1
 
 local lineThickness = 0.5
 local modelScale = 0.5
@@ -235,11 +268,11 @@ buildButton.Font = Enum.Font.GothamBold
 buildButton.TextScaled = true
 Instance.new("UICorner", buildButton).CornerRadius = UDim.new(0, 4)
 
--- Row 4: Split / Color
+-- Row 4: Split / Color / Mode: (no UI expansion)
 local splitButton = Instance.new("TextButton")
 splitButton.Parent = innerContainer
 splitButton.BackgroundColor3 = Color3.fromRGB(110, 60, 10)
-splitButton.Size = UDim2.new(0, 107, 0, 28)
+splitButton.Size = UDim2.new(0, 70, 0, 28)
 splitButton.Position = UDim2.new(0, 8, 0, 104)
 splitButton.Text = "Split: OFF"
 splitButton.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -250,13 +283,24 @@ Instance.new("UICorner", splitButton).CornerRadius = UDim.new(0, 4)
 local colorButton = Instance.new("TextButton")
 colorButton.Parent = innerContainer
 colorButton.BackgroundColor3 = Color3.fromRGB(110, 50, 140)
-colorButton.Size = UDim2.new(0, 107, 0, 28)
-colorButton.Position = UDim2.new(0, 125, 0, 104)
+colorButton.Size = UDim2.new(0, 70, 0, 28)
+colorButton.Position = UDim2.new(0, 85, 0, 104)
 colorButton.Text = "Color"
 colorButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 colorButton.Font = Enum.Font.GothamBold
 colorButton.TextScaled = true
 Instance.new("UICorner", colorButton).CornerRadius = UDim.new(0, 4)
+
+local modeButton = Instance.new("TextButton")
+modeButton.Parent = innerContainer
+modeButton.BackgroundColor3 = buildSpeedModes[currentBuildModeIndex].color
+modeButton.Size = UDim2.new(0, 70, 0, 28)
+modeButton.Position = UDim2.new(0, 162, 0, 104)
+modeButton.Text = buildSpeedModes[currentBuildModeIndex].label
+modeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+modeButton.Font = Enum.Font.GothamBold
+modeButton.TextScaled = true
+Instance.new("UICorner", modeButton).CornerRadius = UDim.new(0, 4)
 
 -- Row 5: Destroy (always at very bottom)
 local destroyButton = Instance.new("TextButton")
@@ -314,7 +358,6 @@ local function equipToolFast(char, humanoid, names)
                 task.wait()
                 timeout += 1
             end
-            task.wait()
             return found, true
         end
     end
@@ -517,7 +560,7 @@ local function findMatchingExistingBlock(targetCFrame, targetSize, grid, cellSiz
     return nil
 end
 
-local function syncBuiltBlocksFromWorld(includeFillParts)
+local function syncBuiltBlocksFromWorld(includeFillParts, noYield)
     local playerFolder = getOwnedFolder()
     if not playerFolder then return end
 
@@ -537,7 +580,7 @@ local function syncBuiltBlocksFromWorld(includeFillParts)
             line.detectedPart = matched
             line.refPart.Transparency = isFilled and 1 or 0.4
         end
-        if i % 150 == 0 then task.wait() end
+        if not noYield and i % 300 == 0 then task.wait() end
     end
 
     if includeFillParts then
@@ -556,7 +599,7 @@ local function syncBuiltBlocksFromWorld(includeFillParts)
                     end
                 end
             end
-            if fIdx % 60 == 0 then task.wait() end
+            if not noYield and fIdx % 120 == 0 then task.wait() end
         end
     end
 
@@ -1742,7 +1785,7 @@ local function ensureAndSetFillVisibility(visible)
         if not face.fillBuilt then
             builtAnyNew = true
             buildFillPartsForFace(face, folder)
-            if i % 6 == 0 then
+            if i % 8 == 0 then
                 task.wait()
             end
         end
@@ -1759,7 +1802,7 @@ local function ensureAndSetFillVisibility(visible)
     end
 
     if isAlive and mySession == fillSessionId and fillMode and builtAnyNew then
-        syncBuiltBlocksFromWorld(true)
+        syncBuiltBlocksFromWorld(true, false)
     end
 end
 
@@ -2042,7 +2085,7 @@ local function drawLayer(index)
     end
 
     drawPalette(lengthCounts, folder, paletteStartPos, paletteLookDir, paletteRightDir)
-    syncBuiltBlocksFromWorld(false)
+    syncBuiltBlocksFromWorld(false, false)
 
     if fillMode then
         task.spawn(function()
@@ -2108,7 +2151,6 @@ end
 local function getPaintToolSelectedColor(paintTool)
     local detectedColor = nil
 
-    -- 1. Check Color3Value directly inside PaintingTool
     if paintTool then
         local cVal = paintTool:FindFirstChild("Color") or paintTool:FindFirstChild("PaintColor") or paintTool:FindFirstChild("SelectedColor")
         if cVal and cVal:IsA("Color3Value") then
@@ -2121,7 +2163,6 @@ local function getPaintToolSelectedColor(paintTool)
         end
     end
 
-    -- 2. Check PaintGui / Color bar in PlayerGui
     pcall(function()
         local pGui = player:FindFirstChild("PlayerGui")
         if not pGui then return end
@@ -2169,7 +2210,6 @@ local function getPaintToolSelectedColor(paintTool)
     end)
     if detectedColor then return detectedColor end
 
-    -- 3. Check brush tip / paint part on PaintingTool model
     if paintTool then
         for _, partName in ipairs({"Color", "Paint", "Tip", "Brush", "Bristles", "ColorPart"}) do
             local p = paintTool:FindFirstChild(partName, true)
@@ -2350,7 +2390,7 @@ local function paintSelectedBlocksInRadius()
 end
 
 -- ============================================================================
--- FAST BATCHED SCALEHACK BUILDER (STOPPABLE ANYTIME, ZERO O(N^2) FREEZE)
+-- MULTI-PHASE PIPELINED SCALEHACK BUILDER (NORMAL / FAST / TURBO)
 -- ============================================================================
 local function resetBuildButtonUI()
     buildButton.BackgroundColor3 = Color3.fromRGB(0, 120, 210)
@@ -2431,9 +2471,8 @@ local function buildCurrentLayerBlocks()
             end
             if buildCancelled or not isAlive then return end
 
-            -- Always detect already-built blocks on the plot before building so we never duplicate!
-            setStatus("Scanning built parts...", Color3.fromRGB(255, 220, 0))
-            syncBuiltBlocksFromWorld(fillMode)
+            -- Quick synchronous check (no forced waits) so already-built parts aren't duplicated
+            syncBuiltBlocksFromWorld(fillMode, true)
             if buildCancelled or not isAlive then return end
 
             local jobs = {}
@@ -2501,23 +2540,20 @@ local function buildCurrentLayerBlocks()
             end
             totalPlanned = #jobs
 
-            local knownExisting = {}
-            for _, child in ipairs(playerFolder:GetChildren()) do
-                knownExisting[child] = true
-            end
-
-            local BATCH_SIZE = 60
             local CELL_SIZE = 4
-
             local function cellKey(pos)
                 return math.floor(pos.X / CELL_SIZE) .. "," .. math.floor(pos.Y / CELL_SIZE) .. "," .. math.floor(pos.Z / CELL_SIZE)
             end
 
-            for batchStart = 1, totalPlanned, BATCH_SIZE do
+            local chunkStart = 1
+            while chunkStart <= totalPlanned do
                 if buildCancelled or not isAlive then break end
-                local batchEnd = math.min(batchStart + BATCH_SIZE - 1, totalPlanned)
 
-                -- 1) Spawn batch via BuildingTool.RF
+                local modeCfg = buildSpeedModes[currentBuildModeIndex]
+                local chunkEnd = math.min(chunkStart + modeCfg.chunkSize - 1, totalPlanned)
+                local chunkLen = chunkEnd - chunkStart + 1
+
+                -- 1) Equip BuildingTool ONCE for the entire chunk (and hook ChildAdded for O(1) spawn tracking)
                 local buildTool, buildAutoEq = equipToolFast(char, humanoid, {"BuildingTool"})
                 local buildRF = buildTool and buildTool:FindFirstChild("RF")
                 if not buildRF then
@@ -2526,16 +2562,40 @@ local function buildCurrentLayerBlocks()
                     return
                 end
 
-                setStatus(string.format("Spawn %d-%d/%d...", batchStart, batchEnd, totalPlanned), Color3.fromRGB(255, 220, 0))
+                local newlySpawned = {}
+                local childConn = playerFolder.ChildAdded:Connect(function(child)
+                    if child:IsA("Model") then
+                        table.insert(newlySpawned, child)
+                    end
+                end)
+
+                setStatus(string.format("Spawning %d-%d/%d...", chunkStart, chunkEnd, totalPlanned), Color3.fromRGB(255, 220, 0))
 
                 local directMatched = {}
                 local usedModels = {}
                 local currentData = blockDataObj.Value
                 local pendingSpawn = 0
+                local attemptedSpawn = 0
+                local lastSpawnReply = os.clock()
 
-                for idx = batchStart, batchEnd do
+                for idx = chunkStart, chunkEnd do
                     if buildCancelled or not isAlive then break end
+
+                    -- Sliding window throttling so network pipe stays saturated without frame lock or queue overflow
+                    while pendingSpawn >= modeCfg.maxInFlight and isAlive and not buildCancelled do
+                        if (os.clock() - lastSpawnReply) > modeCfg.stallTimeout then
+                            break
+                        end
+                        if modeCfg.pollStep > 0 then
+                            task.wait(modeCfg.pollStep)
+                        else
+                            task.wait()
+                        end
+                    end
+                    if buildCancelled or not isAlive then break end
+
                     local job = jobs[idx]
+                    attemptedSpawn += 1
                     pendingSpawn += 1
                     task.spawn(function()
                         local sOk, res = pcall(function()
@@ -2544,43 +2604,56 @@ local function buildCurrentLayerBlocks()
                         if sOk and typeof(res) == "Instance" and res:IsA("Model") then
                             directMatched[idx] = res
                             usedModels[res] = true
-                            knownExisting[res] = true
                         end
+                        lastSpawnReply = os.clock()
                         pendingSpawn -= 1
                     end)
+
+                    if attemptedSpawn % modeCfg.yieldEvery == 0 then
+                        task.wait()
+                    end
                 end
 
-                local waitElapsed = 0
-                while pendingSpawn > 0 and waitElapsed < 6 and isAlive do
-                    if buildCancelled then break end
-                    waitElapsed += task.wait(0.03)
+                -- Wait for remaining in-flight spawns with smart inactivity stall guard
+                local waitStart = os.clock()
+                while pendingSpawn > 0 and isAlive and not buildCancelled do
+                    if (os.clock() - lastSpawnReply) > modeCfg.stallTimeout or (os.clock() - waitStart) > 8 then
+                        break
+                    end
+                    if modeCfg.pollStep > 0 then
+                        task.wait(modeCfg.pollStep)
+                    else
+                        task.wait()
+                    end
                 end
 
+                -- Briefly allow final ChildAdded signals to fire if needed
+                if attemptedSpawn > 0 and #newlySpawned == 0 then
+                    task.wait()
+                end
+
+                if childConn then childConn:Disconnect() end
                 if buildAutoEq and humanoid then humanoid:UnequipTools() end
                 if not isAlive then break end
-                task.wait(0.06)
 
-                -- 2) Collect newly spawned models in this batch & spatial-hash match
+                -- 2) Match spawned models in O(N) via spatial hash
                 local spatialGrid = {}
                 local unmatchedPool = {}
-                for _, child in ipairs(playerFolder:GetChildren()) do
-                    if not knownExisting[child] then
-                        knownExisting[child] = true
-                        if not usedModels[child] and child:IsA("Model") then
-                            local prim = child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
-                            if prim then
-                                local entry = { model = child, pos = prim.Position, used = false }
-                                table.insert(unmatchedPool, entry)
-                                local ck = cellKey(entry.pos)
-                                if not spatialGrid[ck] then spatialGrid[ck] = {} end
-                                table.insert(spatialGrid[ck], entry)
-                            end
+                for _, child in ipairs(newlySpawned) do
+                    if child.Parent == playerFolder and not usedModels[child] then
+                        local prim = child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
+                        if prim then
+                            local entry = { model = child, pos = prim.Position, used = false }
+                            table.insert(unmatchedPool, entry)
+                            local ck = cellKey(entry.pos)
+                            if not spatialGrid[ck] then spatialGrid[ck] = {} end
+                            table.insert(spatialGrid[ck], entry)
                         end
                     end
                 end
 
                 local pairsToScale = {}
-                for idx = batchStart, batchEnd do
+                for idx = chunkStart, chunkStart + attemptedSpawn - 1 do
                     local job = jobs[idx]
                     local m = directMatched[idx]
                     if m and m.Parent then
@@ -2629,6 +2702,7 @@ local function buildCurrentLayerBlocks()
                             table.insert(pairsToScale, { job = job, model = bestEntry.model })
                         end
                     end
+                    if (idx - chunkStart + 1) % 500 == 0 then task.wait() end
                 end
 
                 if #pairsToScale == 0 then
@@ -2639,7 +2713,7 @@ local function buildCurrentLayerBlocks()
                     break
                 end
 
-                -- 3) ScaleHack batch via ScalingTool.RF
+                -- 3) Equip ScalingTool ONCE and fire ScaleHack sliding window across ALL matched models!
                 local scaleTool, scaleAutoEq = equipToolFast(char, humanoid, {"ScalingTool", "ScaleTool"})
                 local scaleRF = scaleTool and scaleTool:FindFirstChild("RF")
                 if not scaleRF then
@@ -2648,10 +2722,25 @@ local function buildCurrentLayerBlocks()
                     return
                 end
 
-                setStatus(string.format("Scale %d-%d/%d...", batchStart, batchEnd, totalPlanned), Color3.fromRGB(0, 255, 255))
+                setStatus(string.format("Scaling %d-%d/%d...", chunkStart, chunkStart + #pairsToScale - 1, totalPlanned), Color3.fromRGB(0, 255, 255))
 
                 local pendingScale = 0
+                local launchedScale = 0
+                local lastScaleReply = os.clock()
+
                 for _, item in ipairs(pairsToScale) do
+                    while pendingScale >= modeCfg.maxInFlight and isAlive do
+                        if (os.clock() - lastScaleReply) > modeCfg.stallTimeout then
+                            break
+                        end
+                        if modeCfg.pollStep > 0 then
+                            task.wait(modeCfg.pollStep)
+                        else
+                            task.wait()
+                        end
+                    end
+                    if not isAlive then break end
+
                     local model = item.model
                     local job = item.job
                     local prim = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
@@ -2662,6 +2751,7 @@ local function buildCurrentLayerBlocks()
                         prim.CFrame = job.cframe
                         prim.Size = job.size
 
+                        launchedScale += 1
                         pendingScale += 1
                         task.spawn(function()
                             local sOk = pcall(function()
@@ -2682,21 +2772,36 @@ local function buildCurrentLayerBlocks()
                                     job.sourceFillPart.Transparency = 1
                                 end
                             end
+                            lastScaleReply = os.clock()
                             pendingScale -= 1
                         end)
+
+                        if launchedScale % modeCfg.yieldEvery == 0 then
+                            task.wait()
+                        end
                     end
                 end
 
-                local scaleWait = 0
-                while pendingScale > 0 and scaleWait < 6 and isAlive do
-                    scaleWait += task.wait(0.03)
+                local scaleWaitStart = os.clock()
+                while pendingScale > 0 and isAlive do
+                    if (os.clock() - lastScaleReply) > modeCfg.stallTimeout or (os.clock() - scaleWaitStart) > 8 then
+                        break
+                    end
+                    if modeCfg.pollStep > 0 then
+                        task.wait(modeCfg.pollStep)
+                    else
+                        task.wait()
+                    end
                 end
 
                 if scaleAutoEq and humanoid then humanoid:UnequipTools() end
                 refreshPaletteUI()
 
+                chunkStart = chunkEnd + 1
                 if buildCancelled then break end
-                task.wait(0.03)
+                if modeCfg.betweenChunkDelay > 0 then
+                    task.wait(modeCfg.betweenChunkDelay)
+                end
             end
 
             if buildCancelled then
@@ -2722,7 +2827,7 @@ local scanTask = task.spawn(function()
     while isAlive do
         if #activeLines > 0 and not isBuilding and not isAutoBuilding then
             pcall(function()
-                syncBuiltBlocksFromWorld(fillMode)
+                syncBuiltBlocksFromWorld(fillMode, false)
             end)
             task.wait(0.8)
         else
@@ -2811,15 +2916,20 @@ end)
 colorButton.MouseButton1Click:Connect(function()
     local now = tick()
     if (now - lastColorClickTime) <= 0.32 then
-        -- Fast double-click: revert single-click radius toggle from first tap and paint!
         lastColorClickTime = 0
         setColorRadiusVisibility(not isColorRadiusVisible)
         paintSelectedBlocksInRadius()
     else
-        -- Single click: toggle 30-stud radius sphere visibility
         lastColorClickTime = now
         setColorRadiusVisibility(not isColorRadiusVisible)
     end
+end)
+
+modeButton.MouseButton1Click:Connect(function()
+    currentBuildModeIndex = (currentBuildModeIndex % #buildSpeedModes) + 1
+    local cfg = buildSpeedModes[currentBuildModeIndex]
+    modeButton.Text = cfg.label
+    modeButton.BackgroundColor3 = cfg.color
 end)
 
 nextButton.MouseButton1Click:Connect(function()
