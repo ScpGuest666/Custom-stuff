@@ -1,3 +1,4 @@
+
 -- ============================================================================
 -- PREVIOUS SCRIPT INSTANCE KILL SWITCH & CLEANUP MANAGER
 -- ============================================================================
@@ -21,6 +22,7 @@ end
 -- SERVICES & LOCAL PLAYER SETUP
 -- ============================================================================
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
@@ -43,11 +45,13 @@ end
 -- ============================================================================
 local FOLDER_NAME = "RobloxR64Noob_Builder"
 local OBJ_URL = "https://raw.githubusercontent.com/ScpGuest666/Image-loader/refs/heads/main/Noob.obj"
+local COLOR_RADIUS = 30
 
 local lineThickness = 0.5
 local modelScale = 0.5
 local isBuilding = false
 local isAutoBuilding = false
+local isPaintingColor = false
 local buildCancelled = false
 local fillSessionId = 0
 local splitMode = false
@@ -55,6 +59,7 @@ local fillMode = false
 local isSystemOn = false
 local priorityMode = false
 local isGuiMinimized = false
+local isColorRadiusVisible = false
 
 local cachedObjText = nil
 local parsedVertices = {}
@@ -66,13 +71,17 @@ local spawnCFrame = CFrame.new()
 local activeLines = {}
 local activeFaces = {}
 local mergedInternalEdges = {}
+local smoothEdges = {}
 local paletteData = {}
 local priorityLines = {}
 
 -- Interaction State
 local lastClickTime = 0
 local lastClickedLine = nil
+local lastColorClickTime = 0
 local activeSizeTween = nil
+local colorRadiusPart = nil
+local colorRadiusConn = nil
 
 -- ============================================================================
 -- GUI CREATION & INITIALIZATION
@@ -226,7 +235,7 @@ buildButton.Font = Enum.Font.GothamBold
 buildButton.TextScaled = true
 Instance.new("UICorner", buildButton).CornerRadius = UDim.new(0, 4)
 
--- Row 4: Split / Destroy
+-- Row 4: Split / Color
 local splitButton = Instance.new("TextButton")
 splitButton.Parent = innerContainer
 splitButton.BackgroundColor3 = Color3.fromRGB(110, 60, 10)
@@ -238,11 +247,23 @@ splitButton.Font = Enum.Font.Gotham
 splitButton.TextScaled = true
 Instance.new("UICorner", splitButton).CornerRadius = UDim.new(0, 4)
 
+local colorButton = Instance.new("TextButton")
+colorButton.Parent = innerContainer
+colorButton.BackgroundColor3 = Color3.fromRGB(110, 50, 140)
+colorButton.Size = UDim2.new(0, 107, 0, 28)
+colorButton.Position = UDim2.new(0, 125, 0, 104)
+colorButton.Text = "Color"
+colorButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+colorButton.Font = Enum.Font.GothamBold
+colorButton.TextScaled = true
+Instance.new("UICorner", colorButton).CornerRadius = UDim.new(0, 4)
+
+-- Row 5: Destroy (always at very bottom)
 local destroyButton = Instance.new("TextButton")
 destroyButton.Parent = innerContainer
 destroyButton.BackgroundColor3 = Color3.fromRGB(65, 65, 65)
-destroyButton.Size = UDim2.new(0, 107, 0, 28)
-destroyButton.Position = UDim2.new(0, 125, 0, 104)
+destroyButton.Size = UDim2.new(0, 224, 0, 28)
+destroyButton.Position = UDim2.new(0, 8, 0, 137)
 destroyButton.Text = "Destroy"
 destroyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 destroyButton.Font = Enum.Font.GothamBold
@@ -308,6 +329,7 @@ local function clearReference()
     activeLines = {}
     activeFaces = {}
     mergedInternalEdges = {}
+    smoothEdges = {}
     paletteData = {}
     priorityLines = {}
 end
@@ -388,128 +410,100 @@ local function refreshPaletteUI()
 end
 
 -- ============================================================================
--- COPLANAR QUAD MERGER (REDUCES FLAT GRID SECTIONS INTO SINGLE BIG BLOCKS)
+-- FAST SPATIAL-HASH DETECTION FOR ALREADY-BUILT LINES & FILL BLOCKS
 -- ============================================================================
-local function makeEdgeKey(idx1, idx2)
-    return math.min(idx1, idx2) .. "_" .. math.max(idx1, idx2)
+local function sort3(a, b, c)
+    if a > b then a, b = b, a end
+    if b > c then b, c = c, b end
+    if a > b then a, b = b, a end
+    return a, b, c
 end
 
-local function isFacePlanar(verts, center, normal, tol)
-    for _, v in ipairs(verts) do
-        if math.abs((v - center):Dot(normal)) > tol then
-            return false
-        end
+local function getAxisDirForDimension(cframe, size, targetDim)
+    if math.abs(size.X - targetDim) <= 0.05 then
+        return cframe.RightVector
+    elseif math.abs(size.Y - targetDim) <= 0.05 then
+        return cframe.UpVector
+    else
+        return cframe.LookVector
     end
-    return true
 end
 
-local function mergeCoplanarQuads(facesList)
-    local planarTol = math.max(0.008, lineThickness * 0.03)
+local function buildOwnedSpatialGrid(playerFolder)
+    local CELL_SIZE = 4
+    local grid = {}
+    if not playerFolder then return grid, CELL_SIZE end
 
-    for _, f in ipairs(facesList) do
-        f.mergedAway = false
-        if #f.worldVerts == 4 and f.objIndices and #f.objIndices == 4 then
-            f.isPlanarQuad = isFacePlanar(f.worldVerts, f.defaultCenter, f.outwardNormal, planarTol)
-        else
-            f.isPlanarQuad = false
-        end
-    end
-
-    local didMerge = true
-    local passCount = 0
-    while didMerge and passCount < 16 do
-        didMerge = false
-        passCount += 1
-
-        local edgeLookup = {}
-        for idx, f in ipairs(facesList) do
-            if not f.mergedAway and f.isPlanarQuad then
-                local ids = f.objIndices
-                for e = 1, 4 do
-                    local key = makeEdgeKey(ids[e], ids[(e % 4) + 1])
-                    if not edgeLookup[key] then
-                        edgeLookup[key] = { idx }
-                    else
-                        table.insert(edgeLookup[key], idx)
-                    end
-                end
+    for _, child in ipairs(playerFolder:GetChildren()) do
+        if child:IsA("Model") then
+            local prim = child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
+            if prim and prim.Anchored then
+                local sz = prim.Size
+                local s1, s2, s3 = sort3(sz.X, sz.Y, sz.Z)
+                local pos = prim.Position
+                local ck = math.floor(pos.X / CELL_SIZE) .. "," .. math.floor(pos.Y / CELL_SIZE) .. "," .. math.floor(pos.Z / CELL_SIZE)
+                if not grid[ck] then grid[ck] = {} end
+                table.insert(grid[ck], {
+                    part = prim,
+                    pos = pos,
+                    cframe = prim.CFrame,
+                    size = sz,
+                    s1 = s1,
+                    s2 = s2,
+                    s3 = s3
+                })
             end
         end
+    end
 
-        for key, pair in pairs(edgeLookup) do
-            if #pair == 2 then
-                local fA = facesList[pair[1]]
-                local fB = facesList[pair[2]]
-                if not fA.mergedAway and not fB.mergedAway and fA.isPlanarQuad and fB.isPlanarQuad then
-                    if fA.outwardNormal:Dot(fB.outwardNormal) >= 0.9998 then
-                        if isFacePlanar(fB.worldVerts, fA.defaultCenter, fA.outwardNormal, planarTol) then
-                            local idsA, idsB = fA.objIndices, fB.objIndices
-                            local vA, vB = fA.worldVerts, fB.worldVerts
-                            local iaFound, ibFound = nil, nil
-                            for ia = 1, 4 do
-                                local pA = idsA[ia]
-                                local qA = idsA[(ia % 4) + 1]
-                                for ib = 1, 4 do
-                                    local qB = idsB[ib]
-                                    local pB = idsB[(ib % 4) + 1]
-                                    if pA == pB and qA == qB then
-                                        iaFound = ia
-                                        ibFound = ib
-                                        break
-                                    end
-                                end
-                                if iaFound then break end
+    return grid, CELL_SIZE
+end
+
+local function findMatchingExistingBlock(targetCFrame, targetSize, grid, cellSize, isLineCheck, altLength)
+    local tPos = targetCFrame.Position
+    local cx = math.floor(tPos.X / cellSize)
+    local cy = math.floor(tPos.Y / cellSize)
+    local cz = math.floor(tPos.Z / cellSize)
+
+    local tx = math.max(0.05, targetSize.X)
+    local ty = math.max(0.05, targetSize.Y)
+    local tz = math.max(0.05, targetSize.Z)
+    local t1, t2, t3 = sort3(tx, ty, tz)
+
+    local alt1, alt2, alt3
+    if altLength then
+        alt1, alt2, alt3 = sort3(tx, ty, math.max(0.05, altLength))
+    end
+
+    for dx = -1, 1 do
+        for dy = -1, 1 do
+            for dz = -1, 1 do
+                local bucket = grid[(cx + dx) .. "," .. (cy + dy) .. "," .. (cz + dz)]
+                if bucket then
+                    for _, entry in ipairs(bucket) do
+                        if (entry.pos - tPos).Magnitude <= 0.25 then
+                            local sizeMatch = (math.abs(entry.s1 - t1) <= 0.15 and math.abs(entry.s2 - t2) <= 0.15 and math.abs(entry.s3 - t3) <= 0.15)
+                            if not sizeMatch and alt1 then
+                                sizeMatch = (math.abs(entry.s1 - alt1) <= 0.15 and math.abs(entry.s2 - alt2) <= 0.15 and math.abs(entry.s3 - alt3) <= 0.15)
                             end
-
-                            if iaFound and ibFound then
-                                local aPrevIdx = ((iaFound - 2) % 4) + 1
-                                local aAfterIdx = ((iaFound + 1) % 4) + 1
-                                local bPrevIdx = ((ibFound - 2) % 4) + 1
-                                local bAfterIdx = ((ibFound + 1) % 4) + 1
-
-                                local pPos = vA[iaFound]
-                                local qPos = vA[(iaFound % 4) + 1]
-                                local aPrevPos = vA[aPrevIdx]
-                                local aAfterPos = vA[aAfterIdx]
-                                local bPrevPos = vB[bPrevIdx]
-                                local bAfterPos = vB[bAfterIdx]
-
-                                local d1 = pPos - aPrevPos
-                                local d2 = bAfterPos - pPos
-                                local d3 = qPos - bPrevPos
-                                local d4 = aAfterPos - qPos
-
-                                if d1.Magnitude > 1e-5 and d2.Magnitude > 1e-5 and d3.Magnitude > 1e-5 and d4.Magnitude > 1e-5 then
-                                    local col1 = d1.Unit:Dot(d2.Unit) >= 0.9995
-                                    local col2 = d3.Unit:Dot(d4.Unit) >= 0.9995
-                                    if col1 and col2 then
-                                        local newVerts = { aPrevPos, bAfterPos, bPrevPos, aAfterPos }
-                                        local newIds = {
-                                            idsA[aPrevIdx],
-                                            idsB[bAfterIdx],
-                                            idsB[bPrevIdx],
-                                            idsA[aAfterIdx]
-                                        }
-                                        local newCenter = (newVerts[1] + newVerts[2] + newVerts[3] + newVerts[4]) * 0.25
-                                        local newNewell = Vector3.new(0, 0, 0)
-                                        for k = 1, 4 do
-                                            newNewell += (newVerts[k] - newCenter):Cross(newVerts[(k % 4) + 1] - newCenter)
+                            if sizeMatch then
+                                if isLineCheck then
+                                    if t3 > t2 + 0.15 then
+                                        local axis = getAxisDirForDimension(entry.cframe, entry.size, entry.s3)
+                                        if math.abs(axis:Dot(targetCFrame.LookVector)) >= 0.9 then
+                                            return entry.part
                                         end
-                                        if newNewell.Magnitude > 1e-6 then
-                                            local newNorm = newNewell.Unit
-                                            if newNorm:Dot(fA.outwardNormal) < 0 then
-                                                newNorm = -newNorm
-                                            end
-                                            if isFacePlanar(newVerts, newCenter, newNorm, planarTol) then
-                                                fA.worldVerts = newVerts
-                                                fA.objIndices = newIds
-                                                fA.defaultCenter = newCenter
-                                                fA.outwardNormal = newNorm
-                                                fB.mergedAway = true
-                                                mergedInternalEdges[key] = true
-                                                didMerge = true
-                                            end
+                                    else
+                                        return entry.part
+                                    end
+                                else
+                                    if t1 < t2 - 0.08 then
+                                        local axis = getAxisDirForDimension(entry.cframe, entry.size, entry.s1)
+                                        if math.abs(axis:Dot(targetCFrame.LookVector)) >= 0.9 then
+                                            return entry.part
                                         end
+                                    else
+                                        return entry.part
                                     end
                                 end
                             end
@@ -520,17 +514,57 @@ local function mergeCoplanarQuads(facesList)
         end
     end
 
-    local compact = {}
-    for _, f in ipairs(facesList) do
-        if not f.mergedAway then
-            table.insert(compact, f)
+    return nil
+end
+
+local function syncBuiltBlocksFromWorld(includeFillParts)
+    local playerFolder = getOwnedFolder()
+    if not playerFolder then return end
+
+    local grid, cellSize = buildOwnedSpatialGrid(playerFolder)
+
+    for i, line in ipairs(activeLines) do
+        if line and line.refPart and line.refPart.Parent then
+            local targetSz = Vector3.new(lineThickness, lineThickness, line.distance)
+            local matched = findMatchingExistingBlock(line.cframe, targetSz, grid, cellSize, true, line.rounded)
+            local isFilled = (matched ~= nil)
+            if line.isFilled ~= isFilled then
+                line.isFilled = isFilled
+                if isFilled and line.priority then
+                    removePriorityLine(line)
+                end
+            end
+            line.detectedPart = matched
+            line.refPart.Transparency = isFilled and 1 or 0.4
+        end
+        if i % 150 == 0 then task.wait() end
+    end
+
+    if includeFillParts then
+        for fIdx, face in ipairs(activeFaces) do
+            if face.fillParts then
+                for _, part in ipairs(face.fillParts) do
+                    if part and part.Parent then
+                        local matched = findMatchingExistingBlock(part.CFrame, part.Size, grid, cellSize, false, nil)
+                        if matched then
+                            part:SetAttribute("Built", true)
+                            part.Transparency = 1
+                        else
+                            part:SetAttribute("Built", false)
+                            part.Transparency = fillMode and 0 or 1
+                        end
+                    end
+                end
+            end
+            if fIdx % 60 == 0 then task.wait() end
         end
     end
-    return compact
+
+    refreshPaletteUI()
 end
 
 -- ============================================================================
--- HYBRID 3-STAGE ZERO-GAP MULTI-BLOCK FILLER (FEWEST BLOCKS + ZERO HOLES)
+-- 2D MATH HELPERS & COPLANAR FACE MERGING (TRIANGLES -> QUADS -> PANELS)
 -- ============================================================================
 local function v2(x, y)
     return { x = x, y = y }
@@ -566,6 +600,292 @@ local function v2Unit(a)
     return { x = a.x / l, y = a.y / l }, l
 end
 
+local function isConvexCCW2D(verts)
+    local n = #verts
+    for i = 1, n do
+        local a = verts[i]
+        local b = verts[(i % n) + 1]
+        local c = verts[((i + 1) % n) + 1]
+        if v2Cross(v2Sub(b, a), v2Sub(c, b)) <= 1e-7 then
+            return false
+        end
+    end
+    return true
+end
+
+local function makeEdgeKey(idx1, idx2)
+    return math.min(idx1, idx2) .. "_" .. math.max(idx1, idx2)
+end
+
+local function isFacePlanar(verts, center, normal, tol)
+    for _, v in ipairs(verts) do
+        if math.abs((v - center):Dot(normal)) > tol then
+            return false
+        end
+    end
+    return true
+end
+
+local function check3DQuadConvexPlanar(verts4, center, normal, tol)
+    if not isFacePlanar(verts4, center, normal, tol) then
+        return false, 1
+    end
+    local uVec = verts4[2] - verts4[1]
+    uVec = uVec - normal * uVec:Dot(normal)
+    if uVec.Magnitude < 1e-6 then return false, 1 end
+    local uAxis = uVec.Unit
+    local vAxis = normal:Cross(uAxis).Unit
+
+    local pts = {}
+    for i = 1, 4 do
+        local d = verts4[i] - center
+        pts[i] = v2(d:Dot(uAxis), d:Dot(vAxis))
+    end
+    local area = 0
+    for i = 1, 4 do
+        area += 0.5 * v2Cross(pts[i], pts[(i % 4) + 1])
+    end
+    if area < 0 then
+        pts = { pts[4], pts[3], pts[2], pts[1] }
+    end
+    if not isConvexCCW2D(pts) then
+        return false, 1
+    end
+
+    local maxCos = 0
+    for i = 1, 4 do
+        local e1 = v2Unit(v2Sub(pts[(i % 4) + 1], pts[i]))
+        local e2 = v2Unit(v2Sub(pts[((i + 1) % 4) + 1], pts[(i % 4) + 1]))
+        local c = math.abs(v2Dot(e1, e2))
+        if c > maxCos then maxCos = c end
+    end
+    return true, maxCos
+end
+
+local function mergeCoplanarTrianglesToQuads(facesList)
+    local planarTol = math.max(0.015, lineThickness * 0.06)
+
+    for _, maxRectCos in ipairs({ 0.12, 1.0 }) do
+        local edgeLookup = {}
+        for idx, f in ipairs(facesList) do
+            if not f.mergedAway and #f.worldVerts == 3 and f.objIndices and #f.objIndices == 3 then
+                local ids = f.objIndices
+                for e = 1, 3 do
+                    local key = makeEdgeKey(ids[e], ids[(e % 3) + 1])
+                    if not edgeLookup[key] then
+                        edgeLookup[key] = { idx }
+                    else
+                        table.insert(edgeLookup[key], idx)
+                    end
+                end
+            end
+        end
+
+        for key, pair in pairs(edgeLookup) do
+            if #pair == 2 then
+                local fA = facesList[pair[1]]
+                local fB = facesList[pair[2]]
+                if not fA.mergedAway and not fB.mergedAway and #fA.worldVerts == 3 and #fB.worldVerts == 3 then
+                    if fA.outwardNormal:Dot(fB.outwardNormal) >= 0.996 then
+                        local idsA, idsB = fA.objIndices, fB.objIndices
+                        local vA, vB = fA.worldVerts, fB.worldVerts
+                        local iaFound, ibFound = nil, nil
+                        for ia = 1, 3 do
+                            local pA = idsA[ia]
+                            local qA = idsA[(ia % 3) + 1]
+                            for ib = 1, 3 do
+                                local qB = idsB[ib]
+                                local pB = idsB[(ib % 3) + 1]
+                                if pA == pB and qA == qB then
+                                    iaFound = ia
+                                    ibFound = ib
+                                    break
+                                end
+                            end
+                            if iaFound then break end
+                        end
+
+                        if iaFound and ibFound then
+                            local iaNext = (iaFound % 3) + 1
+                            local iaOpp = ((iaFound + 1) % 3) + 1
+                            local ibNext = (ibFound % 3) + 1
+                            local ibOpp = ((ibFound + 1) % 3) + 1
+
+                            local verts4 = { vA[iaOpp], vA[iaFound], vB[ibOpp], vA[iaNext] }
+                            local ids4 = { idsA[iaOpp], idsA[iaFound], idsB[ibOpp], idsA[iaNext] }
+                            local center4 = (verts4[1] + verts4[2] + verts4[3] + verts4[4]) * 0.25
+                            local newNewell = Vector3.new(0, 0, 0)
+                            for k = 1, 4 do
+                                newNewell += (verts4[k] - center4):Cross(verts4[(k % 4) + 1] - center4)
+                            end
+                            if newNewell.Magnitude > 1e-6 then
+                                local norm4 = newNewell.Unit
+                                if norm4:Dot(fA.outwardNormal) < 0 then norm4 = -norm4 end
+                                local okQuad, rectCos = check3DQuadConvexPlanar(verts4, center4, norm4, planarTol)
+                                if okQuad and rectCos <= maxRectCos then
+                                    local crA = fA.edgeCrease
+                                    local crB = fB.edgeCrease
+                                    fA.worldVerts = verts4
+                                    fA.objIndices = ids4
+                                    fA.edgeCrease = { crA[iaOpp], crB[ibNext], crB[ibOpp], crA[iaNext] }
+                                    fA.defaultCenter = center4
+                                    fA.outwardNormal = norm4
+                                    fB.mergedAway = true
+                                    mergedInternalEdges[key] = true
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function mergeCoplanarQuads(facesList)
+    local planarTol = math.max(0.015, lineThickness * 0.06)
+
+    for _, f in ipairs(facesList) do
+        f.mergedAway = f.mergedAway or false
+    end
+
+    mergeCoplanarTrianglesToQuads(facesList)
+
+    for _, f in ipairs(facesList) do
+        if not f.mergedAway and #f.worldVerts == 4 and f.objIndices and #f.objIndices == 4 then
+            f.isPlanarQuad = isFacePlanar(f.worldVerts, f.defaultCenter, f.outwardNormal, planarTol)
+        else
+            f.isPlanarQuad = false
+        end
+    end
+
+    local didMerge = true
+    local passCount = 0
+    while didMerge and passCount < 16 do
+        didMerge = false
+        passCount += 1
+
+        local edgeLookup = {}
+        for idx, f in ipairs(facesList) do
+            if not f.mergedAway and f.isPlanarQuad then
+                local ids = f.objIndices
+                for e = 1, 4 do
+                    local key = makeEdgeKey(ids[e], ids[(e % 4) + 1])
+                    if not edgeLookup[key] then
+                        edgeLookup[key] = { idx }
+                    else
+                        table.insert(edgeLookup[key], idx)
+                    end
+                end
+            end
+        end
+
+        for key, pair in pairs(edgeLookup) do
+            if #pair == 2 then
+                local fA = facesList[pair[1]]
+                local fB = facesList[pair[2]]
+                if not fA.mergedAway and not fB.mergedAway and fA.isPlanarQuad and fB.isPlanarQuad then
+                    if fA.outwardNormal:Dot(fB.outwardNormal) >= 0.998 then
+                        if isFacePlanar(fB.worldVerts, fA.defaultCenter, fA.outwardNormal, planarTol) then
+                            local idsA, idsB = fA.objIndices, fB.objIndices
+                            local vA, vB = fA.worldVerts, fB.worldVerts
+                            local iaFound, ibFound = nil, nil
+                            for ia = 1, 4 do
+                                local pA = idsA[ia]
+                                local qA = idsA[(ia % 4) + 1]
+                                for ib = 1, 4 do
+                                    local qB = idsB[ib]
+                                    local pB = idsB[(ib % 4) + 1]
+                                    if pA == pB and qA == qB then
+                                        iaFound = ia
+                                        ibFound = ib
+                                        break
+                                    end
+                                end
+                                if iaFound then break end
+                            end
+
+                            if iaFound and ibFound then
+                                local aPrevIdx = ((iaFound - 2) % 4) + 1
+                                local iaNext = (iaFound % 4) + 1
+                                local aAfterIdx = ((iaFound + 1) % 4) + 1
+                                local bPrevIdx = ((ibFound - 2) % 4) + 1
+                                local ibNext = (ibFound % 4) + 1
+                                local bAfterIdx = ((ibFound + 1) % 4) + 1
+
+                                local pPos = vA[iaFound]
+                                local qPos = vA[iaNext]
+                                local aPrevPos = vA[aPrevIdx]
+                                local aAfterPos = vA[aAfterIdx]
+                                local bPrevPos = vB[bPrevIdx]
+                                local bAfterPos = vB[bAfterIdx]
+
+                                local d1 = pPos - aPrevPos
+                                local d2 = bAfterPos - pPos
+                                local d3 = qPos - bPrevPos
+                                local d4 = aAfterPos - qPos
+
+                                if d1.Magnitude > 1e-5 and d2.Magnitude > 1e-5 and d3.Magnitude > 1e-5 and d4.Magnitude > 1e-5 then
+                                    local col1 = d1.Unit:Dot(d2.Unit) >= 0.998
+                                    local col2 = d3.Unit:Dot(d4.Unit) >= 0.998
+                                    if col1 and col2 then
+                                        local newVerts = { aPrevPos, bAfterPos, bPrevPos, aAfterPos }
+                                        local newIds = {
+                                            idsA[aPrevIdx],
+                                            idsB[bAfterIdx],
+                                            idsB[bPrevIdx],
+                                            idsA[aAfterIdx]
+                                        }
+                                        local newCenter = (newVerts[1] + newVerts[2] + newVerts[3] + newVerts[4]) * 0.25
+                                        local newNewell = Vector3.new(0, 0, 0)
+                                        for k = 1, 4 do
+                                            newNewell += (newVerts[k] - newCenter):Cross(newVerts[(k % 4) + 1] - newCenter)
+                                        end
+                                        if newNewell.Magnitude > 1e-6 then
+                                            local newNorm = newNewell.Unit
+                                            if newNorm:Dot(fA.outwardNormal) < 0 then
+                                                newNorm = -newNorm
+                                            end
+                                            local okQuad = check3DQuadConvexPlanar(newVerts, newCenter, newNorm, planarTol)
+                                            if okQuad then
+                                                local crA, crB = fA.edgeCrease, fB.edgeCrease
+                                                fA.worldVerts = newVerts
+                                                fA.objIndices = newIds
+                                                fA.edgeCrease = {
+                                                    crA[aPrevIdx] or crB[ibNext],
+                                                    crB[bAfterIdx],
+                                                    crB[bPrevIdx] or crA[iaNext],
+                                                    crA[aAfterIdx]
+                                                }
+                                                fA.defaultCenter = newCenter
+                                                fA.outwardNormal = newNorm
+                                                fB.mergedAway = true
+                                                mergedInternalEdges[key] = true
+                                                didMerge = true
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local compact = {}
+    for _, f in ipairs(facesList) do
+        if not f.mergedAway then
+            table.insert(compact, f)
+        end
+    end
+    return compact
+end
+
+-- ============================================================================
+-- SIZE-AWARE ZERO-GAP MULTI-BLOCK FILLER
+-- ============================================================================
 local function signedDistPoly2D(p, verts)
     local minDist = 1e9
     local n = #verts
@@ -684,7 +1004,7 @@ local function getTriangleInscribedRect(pA, pB, pC)
     }
 end
 
-local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, edgeIsLine, candidateAngles, t)
+local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, edgeIsCrease, candidateAngles, t)
     local n = #verts
     local bestRect = nil
     local bestCovCount = 0
@@ -701,7 +1021,7 @@ local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, e
         local yLow, yHigh = -1e9, 1e9
         for k = 1, n do
             local c0 = v2Dot(v2Sub(seedPt, verts[k]), edgesN[k])
-            if not edgeIsLine[k] then c0 += t * 0.08 end
+            if not edgeIsCrease[k] then c0 += t * 0.06 end
             if c0 < 0 and c0 > -1e-6 then c0 = 0 end
             local slopeY = v2Dot(uy, edgesN[k])
             if slopeY > 1e-9 then
@@ -732,7 +1052,7 @@ local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, e
                             local basePt = v2Add(seedPt, v2Scale(uy, dy))
                             for k = 1, n do
                                 local c0 = v2Dot(v2Sub(basePt, verts[k]), edgesN[k])
-                                if not edgeIsLine[k] then c0 += t * 0.08 end
+                                if not edgeIsCrease[k] then c0 += t * 0.06 end
                                 if c0 < 0 and c0 > -1e-5 then c0 = 0 end
                                 local slopeX = v2Dot(ux, edgesN[k])
                                 if slopeX > 1e-9 then
@@ -779,7 +1099,7 @@ local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, e
     return bestRect, bestCovCount
 end
 
-local function fillConvexPolygon2D(verts, t, edgeIsLine)
+local function fillConvexPolygon2D(verts, t, edgeIsCrease)
     local n = #verts
     if n < 3 then return {} end
 
@@ -810,27 +1130,30 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
     local centroid = v2(cx / n, cy / n)
     local maxIn = math.max(signedDistPoly2D(centroid, verts), 2.0 * area / perim)
 
-    local dGap = math.min(t * 0.12, maxIn * 0.2)
-    local insets = {}
-    for i = 1, n do
-        insets[i] = edgeIsLine[i] and dGap or 0.0
-    end
-    local gverts = polyInset2D(verts, insets)
-    if not gverts then
-        gverts = verts
-    end
-
     -- Fast-path for near-exact rectangles (1 block)
     if n == 4 then
         local isRect = true
         for i = 1, 4 do
-            if math.abs(v2Dot(edgesU[i], edgesU[(i % 4) + 1])) > 0.025 then
+            if math.abs(v2Dot(edgesU[i], edgesU[(i % 4) + 1])) > 0.04 then
                 isRect = false
                 break
             end
         end
         if isRect then
             local ux, uy = edgesU[1], edgesN[1]
+            local minX, maxX, minY, maxY = 1e9, -1e9, 1e9, -1e9
+            for k = 1, 4 do
+                local d = v2Sub(verts[k], verts[1])
+                local px, py = v2Dot(d, ux), v2Dot(d, uy)
+                minX = math.min(minX, px); maxX = math.max(maxX, px)
+                minY = math.min(minY, py); maxY = math.max(maxY, py)
+            end
+            if maxIn <= t * 1.5 then
+                return {{
+                    center = v2Add(verts[1], v2Add(v2Scale(ux, 0.5 * (minX + maxX)), v2Scale(uy, 0.5 * (minY + maxY)))),
+                    ux = ux, uy = uy, w = maxX - minX, h = maxY - minY
+                }}
+            end
             local maxH = 0
             for k = 1, 4 do
                 local h = v2Dot(v2Sub(verts[k], verts[1]), uy)
@@ -847,35 +1170,10 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
                 end
             end
             if xMax > xMin + 1e-5 and maxH > 1e-5 then
-                local r = {
+                return {{
                     center = v2Add(verts[1], v2Add(v2Scale(ux, 0.5 * (xMin + xMax)), v2Scale(uy, 0.5 * maxH))),
                     ux = ux, uy = uy, w = xMax - xMin, h = maxH
-                }
-                local coversAll = true
-                for i = 1, 4 do
-                    if not pointInRect2D(gverts[i], r) then
-                        coversAll = false
-                        break
-                    end
-                end
-                if coversAll then
-                    return { r }
-                end
-            end
-        end
-    end
-
-    -- Stage 1: Systematic candidate pool (Core + depth-1 sub-rects + corner caps + edge strips)
-    local candidates = {}
-
-    -- 1A. Core inscribed rectangle(s)
-    if n == 3 then
-        local rMain, subTris = getTriangleInscribedRect(verts[1], verts[2], verts[3])
-        if rMain then
-            table.insert(candidates, rMain)
-            for _, st in ipairs(subTris) do
-                local rSub = getTriangleInscribedRect(st[1], st[2], st[3])
-                if rSub then table.insert(candidates, rSub) end
+                }}
             end
         end
     end
@@ -921,9 +1219,38 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
             end
         end
     end
+
+    if maxIn <= t * 0.65 and bestCore then
+        return { bestCore }
+    end
+
+    local dGap = math.min(t * 0.14, maxIn * 0.22)
+    local insets = {}
+    for i = 1, n do
+        insets[i] = edgeIsCrease[i] and dGap or 0.0
+    end
+    local gverts = polyInset2D(verts, insets)
+    if not gverts then
+        gverts = verts
+    end
+
+    local isMediumFace = (maxIn <= t * 1.4)
+
+    -- Stage 1: Systematic candidate pool
+    local candidates = {}
     if bestCore then table.insert(candidates, bestCore) end
 
-    -- 1B. Angle-bisector corner caps
+    if n == 3 and not isMediumFace then
+        local rMain, subTris = getTriangleInscribedRect(verts[1], verts[2], verts[3])
+        if rMain then
+            table.insert(candidates, rMain)
+            for _, st in ipairs(subTris) do
+                local rSub = getTriangleInscribedRect(st[1], st[2], st[3])
+                if rSub then table.insert(candidates, rSub) end
+            end
+        end
+    end
+
     local maxSpan = 0
     for i = 1, n do
         for j = i + 1, n do
@@ -944,53 +1271,57 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
         if bisLen > 1e-6 then
             local perp = v2(-bis.y, bis.x)
             table.insert(candidateAngles, { ux = bis, uy = perp })
-            local dEdge = math.min(insets[i], insets[prevIdx])
-            if dEdge < 1e-6 then dEdge = math.max(dGap * 0.5, 0.01) end
-            local hw = dEdge / math.max(math.cos(halfTheta), 0.1)
+            if not isMediumFace then
+                local dEdge = math.max(math.min(insets[i], insets[prevIdx]), math.max(dGap * 0.6, 0.02))
+                local hw = dEdge / math.max(math.cos(halfTheta), 0.1)
 
-            for _, sgn in ipairs({ -1, 1 }) do
-                local dir = v2Scale(perp, sgn)
-                for k = 1, n do
-                    local d0 = v2Dot(v2Sub(gV, verts[k]), edgesN[k])
-                    if not edgeIsLine[k] then d0 += t * 0.1 end
-                    local slope = v2Dot(dir, edgesN[k])
-                    if slope < -1e-9 then
-                        hw = math.min(hw, d0 / (-slope))
-                    end
-                end
-            end
-
-            if hw > 1e-5 then
-                local lBis = maxSpan
                 for _, sgn in ipairs({ -1, 1 }) do
-                    local fc = v2Add(gV, v2Scale(perp, sgn * hw))
+                    local dir = v2Scale(perp, sgn)
                     for k = 1, n do
-                        local d0 = v2Dot(v2Sub(fc, verts[k]), edgesN[k])
-                        if not edgeIsLine[k] then d0 += t * 0.1 end
-                        local slope = v2Dot(bis, edgesN[k])
+                        local d0 = v2Dot(v2Sub(gV, verts[k]), edgesN[k])
+                        if not edgeIsCrease[k] then d0 += t * 0.06 end
+                        local slope = v2Dot(dir, edgesN[k])
                         if slope < -1e-9 then
-                            lBis = math.min(lBis, d0 / (-slope))
+                            hw = math.min(hw, d0 / (-slope))
                         end
                     end
                 end
-                if lBis > 1e-5 then
-                    local c = v2Add(gV, v2Scale(bis, 0.5 * lBis))
-                    table.insert(candidates, { center = c, ux = bis, uy = perp, w = lBis, h = 2.0 * hw })
+
+                if hw > 1e-5 then
+                    local lBis = maxSpan
+                    for _, sgn in ipairs({ -1, 1 }) do
+                        local fc = v2Add(gV, v2Scale(perp, sgn * hw))
+                        for k = 1, n do
+                            local d0 = v2Dot(v2Sub(fc, verts[k]), edgesN[k])
+                            if not edgeIsCrease[k] then d0 += t * 0.06 end
+                            local slope = v2Dot(bis, edgesN[k])
+                            if slope < -1e-9 then
+                                lBis = math.min(lBis, d0 / (-slope))
+                            end
+                        end
+                    end
+                    if lBis > 1e-5 then
+                        local c = v2Add(gV, v2Scale(bis, 0.5 * lBis))
+                        table.insert(candidates, { center = c, ux = bis, uy = perp, w = lBis, h = 2.0 * hw })
+                    end
                 end
             end
         end
     end
 
-    -- 1C. Geometric edge strips
     local widths = {}
-    local w = maxIn * 1.02
-    local stepMin = math.max(dGap * 1.05, maxIn * 0.04)
-    while w > stepMin and #widths < 5 do
-        table.insert(widths, w)
-        w *= 0.45
-    end
-    if #widths == 0 or widths[#widths] > dGap * 1.8 then
-        table.insert(widths, math.max(dGap * 1.2, maxIn * 0.05))
+    if isMediumFace then
+        widths = { maxIn, maxIn * 0.45 }
+    else
+        local w = maxIn * 1.02
+        local stepMin = math.max(dGap * 1.05, maxIn * 0.05)
+        while w > stepMin and #widths < 4 do
+            table.insert(widths, w)
+            w *= 0.45
+        end
+        if #widths == 0 or widths[#widths] > dGap * 1.8 then
+            table.insert(widths, math.max(dGap * 1.2, maxIn * 0.06))
+        end
     end
 
     for i = 1, n do
@@ -1020,21 +1351,23 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
         end
     end
 
-    -- Stage 2: Dense gap point cloud + minimal set-cover pruning
+    -- Stage 2: Gap point cloud + minimal set-cover pruning
     local gapPts = {}
     local minX, minY, maxX, maxY = 1e9, 1e9, -1e9, -1e9
+    local edgeSamples = isMediumFace and 6 or 12
     for i = 1, n do
         local p1 = gverts[i]
         local p2 = gverts[(i % n) + 1]
         minX = math.min(minX, p1.x); minY = math.min(minY, p1.y)
         maxX = math.max(maxX, p1.x); maxY = math.max(maxY, p1.y)
-        for s = 0, 14 do
-            table.insert(gapPts, v2Add(p1, v2Scale(v2Sub(p2, p1), s / 14)))
+        for s = 1, edgeSamples - 1 do
+            table.insert(gapPts, v2Add(p1, v2Scale(v2Sub(p2, p1), s / edgeSamples)))
         end
     end
 
-    for _, mul in ipairs({ 2.2, 5.0, 8.5 }) do
-        local rAmt = math.min(dGap * mul, maxIn * 0.8)
+    local ringMuls = isMediumFace and { 2.5 } or { 2.2, 5.0, 8.5 }
+    for _, mul in ipairs(ringMuls) do
+        local rAmt = math.min(math.max(dGap, t * 0.08) * mul, maxIn * 0.8)
         local ringInsets = {}
         for k = 1, n do ringInsets[k] = rAmt end
         local ring = polyInset2D(verts, ringInsets)
@@ -1042,14 +1375,14 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
             for i = 1, n do
                 local p1 = ring[i]
                 local p2 = ring[(i % n) + 1]
-                for s = 0, 8 do
-                    table.insert(gapPts, v2Add(p1, v2Scale(v2Sub(p2, p1), s / 8)))
+                for s = 0, 7 do
+                    table.insert(gapPts, v2Add(p1, v2Scale(v2Sub(p2, p1), s / 7)))
                 end
             end
         end
     end
 
-    local gridSteps = 13
+    local gridSteps = isMediumFace and 7 or 12
     local dx = maxX - minX
     local dy = maxY - minY
     for gx = 0, gridSteps do
@@ -1099,9 +1432,10 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
         uncoveredPts = bestRem
     end
 
-    -- Stage 3: Zero-hole safety pass for any remaining uncovered gap points
+    -- Stage 3: Zero-hole safety pass
+    local extraLimit = isMediumFace and 2 or 4
     local extraIter = 0
-    while #uncoveredPts > 0 and extraIter < 5 do
+    while #uncoveredPts > 0 and extraIter < extraLimit do
         extraIter += 1
         local bestSeedIdx = 1
         local bestSeedDist = -1
@@ -1118,7 +1452,7 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
         end
 
         local seedPt = uncoveredPts[bestSeedIdx]
-        local winRect, winCov = findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, edgeIsLine, candidateAngles, t)
+        local winRect, winCov = findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, edgeIsCrease, candidateAngles, t)
         if winRect and winCov > 0 then
             table.insert(kept, winRect)
             local nextUncov = {}
@@ -1136,19 +1470,6 @@ local function fillConvexPolygon2D(verts, t, edgeIsLine)
     return kept
 end
 
-local function isConvexCCW2D(verts)
-    local n = #verts
-    for i = 1, n do
-        local a = verts[i]
-        local b = verts[(i % n) + 1]
-        local c = verts[((i + 1) % n) + 1]
-        if v2Cross(v2Sub(b, a), v2Sub(c, b)) <= 1e-7 then
-            return false
-        end
-    end
-    return true
-end
-
 local function pointInTriStrict2D(p, a, b, c)
     local function sgn(p1, p2, p3)
         return (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y)
@@ -1161,20 +1482,20 @@ local function pointInTriStrict2D(p, a, b, c)
     return allPos or allNeg
 end
 
-local function triangulateCCW2D(verts, edgeIsLine)
+local function triangulateCCW2D(verts, edgeIsCrease)
     local n = #verts
     if n == 3 then
-        return {{ verts = verts, edgeIsLine = edgeIsLine }}
+        return {{ verts = verts, edgeIsCrease = edgeIsCrease }}
     end
     if n == 4 and isConvexCCW2D(verts) then
-        return {{ verts = verts, edgeIsLine = edgeIsLine }}
+        return {{ verts = verts, edgeIsCrease = edgeIsCrease }}
     end
 
     local rem = {}
     local remEdges = {}
     for i = 1, n do
         rem[i] = i
-        remEdges[i] = edgeIsLine[i]
+        remEdges[i] = edgeIsCrease[i]
     end
 
     local tris = {}
@@ -1202,7 +1523,7 @@ local function triangulateCCW2D(verts, edgeIsLine)
                 if not anyInside then
                     table.insert(tris, {
                         verts = { a, b, c },
-                        edgeIsLine = { remEdges[ip], remEdges[i], false }
+                        edgeIsCrease = { remEdges[ip], remEdges[i], false }
                     })
                     remEdges[ip] = false
                     table.remove(rem, i)
@@ -1218,14 +1539,13 @@ local function triangulateCCW2D(verts, edgeIsLine)
     if #rem == 3 then
         table.insert(tris, {
             verts = { verts[rem[1]], verts[rem[2]], verts[rem[3]] },
-            edgeIsLine = { remEdges[1], remEdges[2], remEdges[3] }
+            edgeIsCrease = { remEdges[1], remEdges[2], remEdges[3] }
         })
     elseif #rem > 3 then
-        -- Fallback fan triangulation so no valid face is ever dropped
         for k = 2, #rem - 1 do
             table.insert(tris, {
                 verts = { verts[rem[1]], verts[rem[k]], verts[rem[k + 1]] },
-                edgeIsLine = {
+                edgeIsCrease = {
                     (k == 2) and remEdges[1] or false,
                     remEdges[k],
                     (k == #rem - 1) and remEdges[#rem] or false
@@ -1236,7 +1556,7 @@ local function triangulateCCW2D(verts, edgeIsLine)
     return tris
 end
 
-local function fillPlanarPolygon3D(worldVerts, outwardNormal, edgeIsLine, parentFolder, partsOut)
+local function fillPlanarPolygon3D(worldVerts, outwardNormal, edgeIsCrease, parentFolder, partsOut)
     local n = #worldVerts
     if n < 3 then return end
 
@@ -1269,13 +1589,12 @@ local function fillPlanarPolygon3D(worldVerts, outwardNormal, edgeIsLine, parent
         for i = 1, n do
             revPts[i] = pts2D[n - i + 1]
             local origEdgeIdx = ((n - i - 1) % n) + 1
-            revEdges[i] = edgeIsLine[origEdgeIdx]
+            revEdges[i] = edgeIsCrease[origEdgeIdx]
         end
         pts2D = revPts
-        edgeIsLine = revEdges
+        edgeIsCrease = revEdges
     end
 
-    -- Clean collinear redundant vertices on 4+ vertex faces
     if #pts2D >= 4 then
         local cleanPts, cleanEdges = {}, {}
         local m = #pts2D
@@ -1286,21 +1605,21 @@ local function fillPlanarPolygon3D(worldVerts, outwardNormal, edgeIsLine, parent
             local bc = v2Unit(v2Sub(pts2D[nextI], pts2D[i]))
             if math.abs(v2Cross(ab, bc)) > 1e-5 then
                 table.insert(cleanPts, pts2D[i])
-                table.insert(cleanEdges, edgeIsLine[i])
+                table.insert(cleanEdges, edgeIsCrease[i])
             end
         end
         if #cleanPts >= 3 then
             pts2D = cleanPts
-            edgeIsLine = cleanEdges
+            edgeIsCrease = cleanEdges
         end
     end
 
     local blockDepth = math.max(lineThickness, 0.05)
-    local polys = triangulateCCW2D(pts2D, edgeIsLine)
+    local polys = triangulateCCW2D(pts2D, edgeIsCrease)
     local rectCounter = 0
 
     for _, poly in ipairs(polys) do
-        local rects = fillConvexPolygon2D(poly.verts, lineThickness, poly.edgeIsLine)
+        local rects = fillConvexPolygon2D(poly.verts, lineThickness, poly.edgeIsCrease)
         for _, r in ipairs(rects) do
             if r.w > 1e-4 and r.h > 1e-4 then
                 rectCounter += 1
@@ -1352,6 +1671,11 @@ local function buildFillPartsForFace(faceData, parentFolder)
 
     local outwardNormal = faceData.outwardNormal
     local center = faceData.defaultCenter
+    local creaseFlags = faceData.edgeCrease
+    if not creaseFlags or #creaseFlags ~= n then
+        creaseFlags = {}
+        for i = 1, n do creaseFlags[i] = true end
+    end
 
     local maxPlaneDist = 0
     for i = 1, n do
@@ -1359,24 +1683,22 @@ local function buildFillPartsForFace(faceData, parentFolder)
         if d > maxPlaneDist then maxPlaneDist = d end
     end
 
-    local planarTol = math.max(0.005, lineThickness * 0.15)
+    local planarTol = math.max(0.01, lineThickness * 0.15)
     if n == 3 or (n >= 4 and maxPlaneDist <= planarTol) then
-        local edgeIsLine = {}
-        for i = 1, n do edgeIsLine[i] = true end
-        fillPlanarPolygon3D(verts, outwardNormal, edgeIsLine, parentFolder, faceData.fillParts)
+        fillPlanarPolygon3D(verts, outwardNormal, creaseFlags, parentFolder, faceData.fillParts)
     elseif n == 4 then
         local d13 = (verts[3] - verts[1]).Magnitude
         local d24 = (verts[4] - verts[2]).Magnitude
         local triPairs
         if d13 <= d24 then
             triPairs = {
-                { verts = { verts[1], verts[2], verts[3] }, edgeIsLine = { true, true, false } },
-                { verts = { verts[1], verts[3], verts[4] }, edgeIsLine = { false, true, true } },
+                { verts = { verts[1], verts[2], verts[3] }, edgeIsCrease = { creaseFlags[1], creaseFlags[2], false } },
+                { verts = { verts[1], verts[3], verts[4] }, edgeIsCrease = { false, creaseFlags[3], creaseFlags[4] } },
             }
         else
             triPairs = {
-                { verts = { verts[2], verts[3], verts[4] }, edgeIsLine = { true, true, false } },
-                { verts = { verts[2], verts[4], verts[1] }, edgeIsLine = { false, true, true } },
+                { verts = { verts[2], verts[3], verts[4] }, edgeIsCrease = { creaseFlags[2], creaseFlags[3], false } },
+                { verts = { verts[2], verts[4], verts[1] }, edgeIsCrease = { false, creaseFlags[4], creaseFlags[1] } },
             }
         end
         for _, tri in ipairs(triPairs) do
@@ -1384,13 +1706,11 @@ local function buildFillPartsForFace(faceData, parentFolder)
             if tn.Magnitude > 1e-6 then
                 tn = tn.Unit
                 if tn:Dot(outwardNormal) < 0 then tn = -tn end
-                fillPlanarPolygon3D(tri.verts, tn, tri.edgeIsLine, parentFolder, faceData.fillParts)
+                fillPlanarPolygon3D(tri.verts, tn, tri.edgeIsCrease, parentFolder, faceData.fillParts)
             end
         end
     else
-        local edgeIsLine = {}
-        for i = 1, n do edgeIsLine[i] = true end
-        fillPlanarPolygon3D(verts, outwardNormal, edgeIsLine, parentFolder, faceData.fillParts)
+        fillPlanarPolygon3D(verts, outwardNormal, creaseFlags, parentFolder, faceData.fillParts)
     end
 end
 
@@ -1414,11 +1734,13 @@ local function ensureAndSetFillVisibility(visible)
         return
     end
 
+    local builtAnyNew = false
     for i, face in ipairs(activeFaces) do
         if not isAlive or mySession ~= fillSessionId or not fillMode or not folder.Parent then
             break
         end
         if not face.fillBuilt then
+            builtAnyNew = true
             buildFillPartsForFace(face, folder)
             if i % 6 == 0 then
                 task.wait()
@@ -1434,6 +1756,10 @@ local function ensureAndSetFillVisibility(visible)
                 end
             end
         end
+    end
+
+    if isAlive and mySession == fillSessionId and fillMode and builtAnyNew then
+        syncBuiltBlocksFromWorld(true)
     end
 end
 
@@ -1556,6 +1882,7 @@ local function drawLayer(index)
 
     local layerCenterSum = Vector3.new(0, 0, 0)
     local layerFaceCount = 0
+    local minLineLen = math.max(0.02, lineThickness * 0.25)
     
     for _, face in ipairs(faces) do
         local faceLines = {}
@@ -1588,7 +1915,7 @@ local function drawLayer(index)
                 
                 if not lineData then
                     local distance = (worldP2 - worldP1).Magnitude
-                    if distance >= 0.01 then
+                    if distance >= minLineLen then
                         local roundedDist = math.ceil(distance * 2) / 2
                         lengthCounts[roundedDist] = (lengthCounts[roundedDist] or 0) + 1
                         local linePart, detector = drawLine(worldP1, worldP2, distance, folder)
@@ -1673,16 +2000,56 @@ local function drawLayer(index)
         for _, faceData in ipairs(activeFaces) do
             faceData.outwardNormal = faceData.rawNewell.Unit * flipSign
         end
+
+        local edgeAdjNormals = {}
+        for _, faceData in ipairs(activeFaces) do
+            local ids = faceData.objIndices
+            if ids then
+                local m = #ids
+                for e = 1, m do
+                    local key = makeEdgeKey(ids[e], ids[(e % m) + 1])
+                    if not edgeAdjNormals[key] then
+                        edgeAdjNormals[key] = { faceData.outwardNormal }
+                    else
+                        table.insert(edgeAdjNormals[key], faceData.outwardNormal)
+                    end
+                end
+            end
+        end
+
+        for key, normals in pairs(edgeAdjNormals) do
+            if #normals == 2 and normals[1]:Dot(normals[2]) >= 0.96 then
+                smoothEdges[key] = true
+            end
+        end
+
+        for _, faceData in ipairs(activeFaces) do
+            local ids = faceData.objIndices
+            local m = #faceData.worldVerts
+            local cr = {}
+            if ids and #ids == m then
+                for e = 1, m do
+                    local key = makeEdgeKey(ids[e], ids[(e % m) + 1])
+                    cr[e] = not smoothEdges[key]
+                end
+            else
+                for e = 1, m do cr[e] = true end
+            end
+            faceData.edgeCrease = cr
+        end
+
         activeFaces = mergeCoplanarQuads(activeFaces)
     end
+
+    drawPalette(lengthCounts, folder, paletteStartPos, paletteLookDir, paletteRightDir)
+    syncBuiltBlocksFromWorld(false)
 
     if fillMode then
         task.spawn(function()
             ensureAndSetFillVisibility(true)
         end)
     end
-    
-    drawPalette(lengthCounts, folder, paletteStartPos, paletteLookDir, paletteRightDir)
+
     setStatus("Ready", Color3.fromRGB(0, 255, 100))
 end
 
@@ -1733,6 +2100,253 @@ local function buildReference()
     
     drawLayer(currentLayerIndex)
     isBuilding = false
+end
+
+-- ============================================================================
+-- COLOR TOOL: 30-STUD RADIUS PREVIEW & SELECTIVE BLOCK PAINTING
+-- ============================================================================
+local function getPaintToolSelectedColor(paintTool)
+    local detectedColor = nil
+
+    -- 1. Check Color3Value directly inside PaintingTool
+    if paintTool then
+        local cVal = paintTool:FindFirstChild("Color") or paintTool:FindFirstChild("PaintColor") or paintTool:FindFirstChild("SelectedColor")
+        if cVal and cVal:IsA("Color3Value") then
+            return cVal.Value
+        end
+        for _, desc in ipairs(paintTool:GetDescendants()) do
+            if desc:IsA("Color3Value") then
+                return desc.Value
+            end
+        end
+    end
+
+    -- 2. Check PaintGui / Color bar in PlayerGui
+    pcall(function()
+        local pGui = player:FindFirstChild("PlayerGui")
+        if not pGui then return end
+
+        local function scanContainer(container)
+            for _, desc in ipairs(container:GetDescendants()) do
+                if desc:IsA("Color3Value") then
+                    return desc.Value
+                end
+            end
+            for _, name in ipairs({"SelectedColor", "CurrentColor", "ColorBar", "ColorPreview", "Preview", "ColorDisplay", "TopColor"}) do
+                local found = container:FindFirstChild(name, true)
+                if found and found:IsA("GuiObject") and found.BackgroundTransparency < 0.8 then
+                    return found.BackgroundColor3
+                end
+            end
+            for _, desc in ipairs(container:GetDescendants()) do
+                if desc:IsA("GuiObject") and desc.Visible and desc.BackgroundTransparency < 0.5 then
+                    local sz = desc.AbsoluteSize
+                    if sz.X >= 80 and sz.Y >= 6 and sz.Y <= 26 and sz.X > sz.Y * 3 then
+                        return desc.BackgroundColor3
+                    end
+                end
+            end
+            return nil
+        end
+
+        for _, guiName in ipairs({"PaintGui", "PaintingGui", "PaintToolGui"}) do
+            local g = pGui:FindFirstChild(guiName)
+            if g then
+                detectedColor = scanContainer(g)
+                if detectedColor then return end
+            end
+        end
+
+        for _, child in ipairs(pGui:GetChildren()) do
+            if child ~= screenGui and child:IsA("ScreenGui") and child.Enabled then
+                local lname = string.lower(child.Name)
+                if string.find(lname, "paint") or string.find(lname, "color") then
+                    detectedColor = scanContainer(child)
+                    if detectedColor then return end
+                end
+            end
+        end
+    end)
+    if detectedColor then return detectedColor end
+
+    -- 3. Check brush tip / paint part on PaintingTool model
+    if paintTool then
+        for _, partName in ipairs({"Color", "Paint", "Tip", "Brush", "Bristles", "ColorPart"}) do
+            local p = paintTool:FindFirstChild(partName, true)
+            if p and p:IsA("BasePart") then
+                return p.Color
+            end
+        end
+    end
+
+    return nil
+end
+
+local function destroyColorRadiusVisual()
+    if colorRadiusConn then
+        colorRadiusConn:Disconnect()
+        colorRadiusConn = nil
+    end
+    if colorRadiusPart then
+        colorRadiusPart:Destroy()
+        colorRadiusPart = nil
+    end
+end
+
+local function setColorRadiusVisibility(visible)
+    isColorRadiusVisible = visible
+    colorButton.BackgroundColor3 = visible and Color3.fromRGB(165, 70, 215) or Color3.fromRGB(110, 50, 140)
+
+    destroyColorRadiusVisual()
+    if not visible then return end
+
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local pos = hrp and hrp.Position or Vector3.new(0, 0, 0)
+
+    local previewColor = Color3.fromRGB(0, 220, 255)
+    pcall(function()
+        local backpack = player:FindFirstChild("Backpack")
+        local pTool = (char and (char:FindFirstChild("PaintingTool") or char:FindFirstChild("PaintTool")))
+            or (backpack and (backpack:FindFirstChild("PaintingTool") or backpack:FindFirstChild("PaintTool")))
+        local c = getPaintToolSelectedColor(pTool)
+        if c then previewColor = c end
+    end)
+
+    local sphere = Instance.new("Part")
+    sphere.Name = "BuilderColorRadiusPreview"
+    sphere.Shape = Enum.PartType.Ball
+    sphere.Size = Vector3.new(COLOR_RADIUS * 2, COLOR_RADIUS * 2, COLOR_RADIUS * 2)
+    sphere.Position = pos
+    sphere.Anchored = true
+    sphere.CanCollide = false
+    sphere.CanTouch = false
+    sphere.CanQuery = false
+    sphere.CastShadow = false
+    sphere.Material = Enum.Material.SmoothPlastic
+    sphere.Color = previewColor
+    sphere.Transparency = 0.82
+    sphere.Parent = workspace
+    colorRadiusPart = sphere
+
+    colorRadiusConn = RunService.Heartbeat:Connect(function()
+        if not isAlive or not isColorRadiusVisible or not colorRadiusPart or not colorRadiusPart.Parent then
+            destroyColorRadiusVisual()
+            return
+        end
+        local c = player.Character
+        local root = c and c:FindFirstChild("HumanoidRootPart")
+        if root then
+            colorRadiusPart.Position = root.Position
+        end
+    end)
+end
+
+local function paintSelectedBlocksInRadius()
+    if isPaintingColor then return end
+    isPaintingColor = true
+
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local char = player.Character
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not char or not humanoid or not hrp then
+                setStatus("Char not found!", Color3.fromRGB(255, 60, 60))
+                return
+            end
+
+            local selectedBlockName
+            pcall(function()
+                selectedBlockName = player.PlayerGui.BuildGui.InventoryFrame.ScrollingFrame.BlocksFrame.Selected.Value
+            end)
+            if not selectedBlockName or selectedBlockName == "" then
+                setStatus("Select a block first!", Color3.fromRGB(255, 80, 80))
+                return
+            end
+
+            local playerFolder = getOwnedFolder()
+            if not playerFolder then
+                setStatus("No plot found!", Color3.fromRGB(255, 60, 60))
+                return
+            end
+
+            local paintTool, wasAutoEquipped = equipToolFast(char, humanoid, {"PaintingTool", "PaintTool"})
+            local paintRF = paintTool and paintTool:FindFirstChild("RF")
+            if not paintTool or not paintRF then
+                setStatus("Need PaintingTool!", Color3.fromRGB(255, 80, 80))
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+                return
+            end
+
+            local chosenColor = getPaintToolSelectedColor(paintTool)
+            if not chosenColor then
+                task.wait(0.1)
+                chosenColor = getPaintToolSelectedColor(paintTool)
+            end
+            if not chosenColor then
+                setStatus("Pick a Paint color!", Color3.fromRGB(255, 180, 0))
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+                return
+            end
+
+            if colorRadiusPart and colorRadiusPart.Parent then
+                colorRadiusPart.Color = chosenColor
+            end
+
+            local origin = hrp.Position
+            local targets = {}
+            for _, obj in ipairs(playerFolder:GetChildren()) do
+                if obj:IsA("Model") and obj.Name == selectedBlockName then
+                    local prim = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+                    if prim and (prim.Position - origin).Magnitude <= COLOR_RADIUS then
+                        table.insert(targets, obj)
+                    end
+                end
+            end
+
+            if #targets == 0 then
+                setStatus("No " .. selectedBlockName .. " in 30 studs!", Color3.fromRGB(255, 180, 0))
+                if wasAutoEquipped and humanoid then humanoid:UnequipTools() end
+                return
+            end
+
+            setStatus("Coloring " .. #targets .. " " .. selectedBlockName .. "...", Color3.fromRGB(200, 140, 255))
+
+            local batchSize = 250
+            for startIdx = 1, #targets, batchSize do
+                if not isAlive then break end
+                local endIdx = math.min(startIdx + batchSize - 1, #targets)
+                local payload = {}
+                for i = startIdx, endIdx do
+                    local obj = targets[i]
+                    table.insert(payload, { obj, chosenColor })
+                    for _, part in ipairs(obj:GetDescendants()) do
+                        if part:IsA("BasePart") then
+                            part.Color = chosenColor
+                        end
+                    end
+                end
+                pcall(function()
+                    paintRF:InvokeServer(payload)
+                end)
+                if endIdx < #targets then task.wait() end
+            end
+
+            if wasAutoEquipped and humanoid then
+                humanoid:UnequipTools()
+            end
+
+            setStatus(string.format("Colored %d %s!", #targets, selectedBlockName), Color3.fromRGB(120, 255, 180))
+        end)
+
+        if not ok then
+            warn("Color error:", err)
+            setStatus("Color Error!", Color3.fromRGB(255, 60, 60))
+        end
+
+        isPaintingColor = false
+    end)
 end
 
 -- ============================================================================
@@ -1817,10 +2431,15 @@ local function buildCurrentLayerBlocks()
             end
             if buildCancelled or not isAlive then return end
 
+            -- Always detect already-built blocks on the plot before building so we never duplicate!
+            setStatus("Scanning built parts...", Color3.fromRGB(255, 220, 0))
+            syncBuiltBlocksFromWorld(fillMode)
+            if buildCancelled or not isAlive then return end
+
             local jobs = {}
             for _, line in ipairs(activeLines) do
                 if line.priority and not line.isFilled and line.refPart then
-                    if not (fillMode and mergedInternalEdges[line.edgeKey]) then
+                    if not (fillMode and (mergedInternalEdges[line.edgeKey] or smoothEdges[line.edgeKey])) then
                         table.insert(jobs, {
                             cframe = line.cframe,
                             size = Vector3.new(
@@ -1835,7 +2454,7 @@ local function buildCurrentLayerBlocks()
             end
             for _, line in ipairs(activeLines) do
                 if not line.priority and not line.isFilled and line.refPart then
-                    if not (fillMode and mergedInternalEdges[line.edgeKey]) then
+                    if not (fillMode and (mergedInternalEdges[line.edgeKey] or smoothEdges[line.edgeKey])) then
                         table.insert(jobs, {
                             cframe = line.cframe,
                             size = Vector3.new(
@@ -2097,63 +2716,15 @@ local function buildCurrentLayerBlocks()
 end
 
 -- ============================================================================
--- LAYER SCANNER LOOP (DETECTS MANUALLY PLACED ANCHORED OUTLINE BLOCKS)
+-- LAYER SCANNER LOOP (DETECTS MANUALLY PLACED/DELETED LINES & FILL BLOCKS)
 -- ============================================================================
 local scanTask = task.spawn(function()
-    local SCAN_BATCH_SIZE = 25
-    local SCAN_STEP_DELAY = 0.05
-    
     while isAlive do
         if #activeLines > 0 and not isBuilding and not isAutoBuilding then
-            local overlapParams = OverlapParams.new()
-            local filterList = {player.Character, workspace:FindFirstChild(FOLDER_NAME)}
-            overlapParams.FilterDescendantsInstances = filterList
-            overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-            
-            for i = 1, #activeLines do
-                if not isAlive or isAutoBuilding or isBuilding then break end
-                local line = activeLines[i]
-                if not line then continue end
-                
-                local isFilled = false
-                local detectedPart = nil
-                
-                pcall(function()
-                    local parts = workspace:GetPartBoundsInBox(line.cframe, Vector3.new(lineThickness, lineThickness, line.rounded - 0.1), overlapParams)
-                    for _, p in ipairs(parts) do
-                        if p:IsA("BasePart") and p.Anchored then
-                            local sx, sy, sz = p.Size.X, p.Size.Y, p.Size.Z
-                            local matchCount = 0
-                            local tol = 0.15
-                            if math.abs(sx - lineThickness) <= tol then matchCount += 1 end
-                            if math.abs(sy - lineThickness) <= tol then matchCount += 1 end
-                            if math.abs(sz - lineThickness) <= tol then matchCount += 1 end
-                            local pMax = math.max(sx, sy, sz)
-                            if matchCount >= 2 and (math.abs(pMax - line.rounded) < 0.2 or math.abs(pMax - line.distance) < 0.2) and (p.Position - line.cframe.Position).Magnitude < (lineThickness * 1.5) then
-                                isFilled = true
-                                detectedPart = p
-                                break
-                            end
-                        end
-                    end
-                end)
-                
-                if line.isFilled ~= isFilled then
-                    line.isFilled = isFilled
-                    if line.priority then
-                        removePriorityLine(line)
-                    end
-                end
-                line.detectedPart = detectedPart
-                
-                if line.refPart and line.refPart.Parent then
-                    line.refPart.Transparency = isFilled and 1 or 0.4
-                end
-                if i % SCAN_BATCH_SIZE == 0 then task.wait(SCAN_STEP_DELAY) end
-            end
-            
-            refreshPaletteUI()
-            task.wait(0.4)
+            pcall(function()
+                syncBuiltBlocksFromWorld(fillMode)
+            end)
+            task.wait(0.8)
         else
             task.wait(0.5)
         end
@@ -2169,6 +2740,7 @@ local function cleanup()
     buildCancelled = true
     fillSessionId += 1
     
+    destroyColorRadiusVisual()
     clearReference()
     clearAllPriorityLines()
     
@@ -2234,6 +2806,20 @@ splitButton.MouseButton1Click:Connect(function()
     splitButton.Text = splitMode and "Split: HALF" or "Split: OFF"
     splitButton.BackgroundColor3 = splitMode and Color3.fromRGB(0, 180, 180) or Color3.fromRGB(110, 60, 10)
     if isSystemOn then task.spawn(buildReference) end
+end)
+
+colorButton.MouseButton1Click:Connect(function()
+    local now = tick()
+    if (now - lastColorClickTime) <= 0.32 then
+        -- Fast double-click: revert single-click radius toggle from first tap and paint!
+        lastColorClickTime = 0
+        setColorRadiusVisibility(not isColorRadiusVisible)
+        paintSelectedBlocksInRadius()
+    else
+        -- Single click: toggle 30-stud radius sphere visibility
+        lastColorClickTime = now
+        setColorRadiusVisibility(not isColorRadiusVisible)
+    end
 end)
 
 nextButton.MouseButton1Click:Connect(function()
