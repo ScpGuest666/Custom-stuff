@@ -1,0 +1,1442 @@
+-- ============================================================================
+-- PREVIOUS SCRIPT INSTANCE KILL SWITCH
+-- ============================================================================
+local getgenv = getgenv or function() return _G end
+local genv = getgenv()
+
+if genv.MyScript_Cleanup and type(genv.MyScript_Cleanup) == "function" then
+    pcall(genv.MyScript_Cleanup)
+    genv.MyScript_Cleanup = nil
+end
+
+local cleanupTasks = {}
+local isAlive = true
+
+local function registerCleanup(item)
+    table.insert(cleanupTasks, item)
+    return item
+end
+
+local function cleanup()
+    isAlive = false
+    genv.MyScript_BlockStaminaRemote = false
+    for _, item in ipairs(cleanupTasks) do
+        pcall(function()
+            if typeof(item) == "RBXScriptConnection" then
+                item:Disconnect()
+            elseif typeof(item) == "Instance" then
+                item:Destroy()
+            elseif type(item) == "thread" then
+                task.cancel(item)
+            elseif type(item) == "function" then
+                item()
+            end
+        end)
+    end
+    table.clear(cleanupTasks)
+    if genv.MyScript_Cleanup == cleanup then
+        genv.MyScript_Cleanup = nil
+    end
+end
+
+genv.MyScript_Cleanup = cleanup
+
+-- ============================================================================
+-- MAIN SCRIPT SETUP
+-- ============================================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+
+local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local playerGui = player:WaitForChild("PlayerGui")
+
+local guiParent
+if type(gethui) == "function" then
+    guiParent = gethui()
+else
+    local success = pcall(function()
+        return game:GetService("CoreGui").Name
+    end)
+    if success then
+        guiParent = game:GetService("CoreGui")
+    else
+        guiParent = playerGui
+    end
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "Gui_" .. math.random(10000, 99999)
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 2147483647
+screenGui.IgnoreGuiInset = true
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+screenGui.Parent = guiParent
+registerCleanup(screenGui)
+
+-- Separate ScreenGui in PlayerGui for BillboardGuis
+local espGui = Instance.new("ScreenGui")
+espGui.Name = "EspGui_" .. math.random(10000, 99999)
+espGui.ResetOnSpawn = false
+espGui.Parent = playerGui
+registerCleanup(espGui)
+
+-- Workspace folder for 3D Highlights, BoxHandleAdornments, Beams & Lines
+local espWorldFolder = Instance.new("Folder")
+espWorldFolder.Name = "EspWorld_" .. math.random(10000, 99999)
+espWorldFolder.Parent = Workspace
+registerCleanup(espWorldFolder)
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Parent = screenGui
+mainFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+mainFrame.Size = UDim2.new(0, 150, 0, 88)
+mainFrame.Position = UDim2.new(0.3, 0, 0.5, -44)
+mainFrame.Draggable = true
+mainFrame.Active = true
+
+local status = Instance.new("TextLabel")
+status.Parent = mainFrame
+status.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+status.Size = UDim2.new(0, 150, 0, 23)
+status.Position = UDim2.new(0, 0, 0, -23)
+status.Text = "Status: Offline"
+status.TextColor3 = Color3.fromRGB(255, 0, 0)
+status.TextScaled = true
+
+local function createButton(name, text, x, y, width, height)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Parent = mainFrame
+    btn.Text = text
+    btn.Size = UDim2.new(0, width, 0, height)
+    btn.Position = UDim2.new(0, x, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true
+    btn.AutoButtonColor = true
+    btn.BorderSizePixel = 0
+    return btn
+end
+
+local onBtn = createButton("OnBtn", "On", 8, 6, 63, 22)
+local offBtn = createButton("OffBtn", "Off", 79, 6, 63, 22)
+local saveBtn = createButton("SaveBtn", "Save", 8, 33, 63, 22)
+local loadBtn = createButton("LoadBtn", "Load", 79, 33, 63, 22)
+local espBtn = createButton("EspBtn", "ESP: ON", 8, 60, 63, 22)
+local destroyBtn = createButton("DestroyBtn", "Destroy", 79, 60, 63, 22)
+espBtn.BackgroundColor3 = Color3.fromRGB(160, 125, 20)
+
+-- ============================================================================
+-- POSITION SAVE / TELEPORT LOGIC
+-- ============================================================================
+local savedCFrame = nil
+local manualSavedCFrame = nil
+local isOnline = false
+local lastAutoTp = 0
+local AUTO_TP_COOLDOWN = 1
+
+local function getHRP()
+    local character = player.Character
+    if character then
+        return character:FindFirstChild("HumanoidRootPart")
+    end
+    return nil
+end
+
+local function teleportTo(cf)
+    if not cf then return false end
+    local hrp = getHRP()
+    if not hrp then return false end
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    hrp.AssemblyAngularVelocity = Vector3.zero
+    hrp.CFrame = cf
+    return true
+end
+
+local function savePosition()
+    local hrp = getHRP()
+    if hrp then
+        savedCFrame = hrp.CFrame
+        return true
+    end
+    return false
+end
+
+local function teleportBack()
+    return teleportTo(savedCFrame)
+end
+
+local buttonFlashIds = {}
+local function flashButtonText(btn, tempText, originalText)
+    local nextId = (buttonFlashIds[btn] or 0) + 1
+    buttonFlashIds[btn] = nextId
+    btn.Text = tempText
+    task.delay(0.6, function()
+        if isAlive and btn.Parent and buttonFlashIds[btn] == nextId then
+            btn.Text = originalText
+        end
+    end)
+end
+
+local function onSaveClicked()
+    local hrp = getHRP()
+    if hrp then
+        manualSavedCFrame = hrp.CFrame
+        flashButtonText(saveBtn, "Saved!", "Save")
+    else
+        flashButtonText(saveBtn, "No Char", "Save")
+    end
+end
+
+local function onLoadClicked()
+    if not manualSavedCFrame then
+        flashButtonText(loadBtn, "No Save", "Load")
+        return
+    end
+    if teleportTo(manualSavedCFrame) then
+        flashButtonText(loadBtn, "Loaded!", "Load")
+    else
+        flashButtonText(loadBtn, "No Char", "Load")
+    end
+end
+
+-- ============================================================================
+-- 10B+ CREATURE ESP / HIGHLIGHTER + NEON RAINBOW LINE
+-- ============================================================================
+local MIN_CREATURE_VALUE = 10e9 -- 10B+
+local MAX_HIGHLIGHTS = 28       -- Below Roblox's 31 Highlight limit
+local espEnabled = true
+
+local SUFFIX_MULTIPLIERS = {
+    k = 1e3,
+    m = 1e6,
+    b = 1e9,
+    t = 1e12,
+    qa = 1e15,
+    qd = 1e15,
+    qi = 1e18,
+    qn = 1e18,
+    sx = 1e21,
+    sp = 1e24,
+    oc = 1e27,
+    no = 1e30,
+    dc = 1e33,
+}
+
+local function parseCashRate(rawText)
+    if type(rawText) ~= "string" or rawText == "" then
+        return nil
+    end
+    local lower = string.lower(rawText)
+    if not (lower:find("/s") or lower:find("/%s*sec") or lower:find("per%s*sec")) then
+        return nil
+    end
+    local cleaned = lower:gsub(",", "")
+    local numStr, suffix = cleaned:match("%$?%s*(%d+%.?%d*)%s*([a-z]*)%s*/%s*s")
+    if not numStr then
+        numStr, suffix = cleaned:match("%$?%s*(%d+%.?%d*)%s*([a-z]*)%s*per%s*sec")
+    end
+    if not numStr then
+        return nil
+    end
+    local num = tonumber(numStr)
+    if not num then
+        return nil
+    end
+    if suffix and suffix ~= "" then
+        local mult = SUFFIX_MULTIPLIERS[suffix]
+        if mult then
+            return num * mult
+        end
+    end
+    return num
+end
+
+local function formatCashRate(val)
+    if val >= 1e18 then
+        return string.format("$%.2fQi/s", val / 1e18)
+    elseif val >= 1e15 then
+        return string.format("$%.2fQa/s", val / 1e15)
+    elseif val >= 1e12 then
+        return string.format("$%.2fT/s", val / 1e12)
+    elseif val >= 1e9 then
+        return string.format("$%.1fB/s", val / 1e9)
+    elseif val >= 1e6 then
+        return string.format("$%.1fM/s", val / 1e6)
+    elseif val >= 1e3 then
+        return string.format("$%.1fK/s", val / 1e3)
+    end
+    return string.format("$%d/s", math.floor(val))
+end
+
+local function getCreatureModelFromBillboard(bb)
+    if bb.Adornee and bb.Adornee:IsA("Model") then
+        return bb.Adornee
+    end
+    local p = bb.Parent
+    while p and p ~= Workspace do
+        if p:IsA("Model") then
+            return p
+        end
+        p = p.Parent
+    end
+    if bb.Adornee and bb.Adornee:IsA("BasePart") then
+        return bb.Adornee:FindFirstAncestorOfClass("Model") or bb.Adornee
+    end
+    return bb.Parent
+end
+
+local function getAdorneePart(target)
+    if not target then return nil end
+    if target:IsA("BasePart") then
+        return target
+    end
+    if target:IsA("Model") then
+        return target.PrimaryPart
+            or target:FindFirstChild("HumanoidRootPart")
+            or target:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return nil
+end
+
+local function isPlayerCharacter(inst)
+    if not inst then return false end
+    local model = inst:IsA("Model") and inst or inst:FindFirstAncestorOfClass("Model")
+    if model and Players:GetPlayerFromCharacter(model) then
+        return true
+    end
+    return false
+end
+
+local function isPenOrBasePet(target, bb)
+    local p = target
+    while p and p ~= Workspace do
+        local ln = string.lower(p.Name)
+        if ln == "pens" or ln == "plots" or ln == "bases" or ln == "tycoons" or ln == "stands" or ln:find("^pen%d") or ln:find("^plot%d") then
+            return true
+        end
+        p = p.Parent
+    end
+    if bb then
+        for _, desc in ipairs(bb:GetDescendants()) do
+            if desc:IsA("TextLabel") then
+                local low = string.lower(desc.Text)
+                if low:find("in your pen") or low:find("collect") or low:find("owned") then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function isGoldCreature(model, bb)
+    if model then
+        if string.lower(model.Name):find("gold") then
+            return true
+        end
+        for attrName, attrVal in pairs(model:GetAttributes()) do
+            local ln = string.lower(attrName)
+            if ln:find("gold") and attrVal == true then
+                return true
+            end
+            if type(attrVal) == "string" and string.lower(attrVal):find("gold") then
+                return true
+            end
+        end
+        for _, child in ipairs(model:GetChildren()) do
+            if child:IsA("StringValue") and string.lower(child.Value):find("gold") then
+                return true
+            elseif child:IsA("BoolValue") and string.lower(child.Name):find("gold") and child.Value then
+                return true
+            end
+        end
+    end
+    if bb then
+        for _, desc in ipairs(bb:GetDescendants()) do
+            if desc:IsA("TextLabel") and string.lower(desc.Text):find("gold") then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function extractCreatureName(model, bb)
+    if bb then
+        for _, desc in ipairs(bb:GetDescendants()) do
+            if desc:IsA("TextLabel") and desc.Visible then
+                local txt = desc.Text
+                if txt ~= "" and not parseCashRate(txt) then
+                    local low = string.lower(txt)
+                    if not low:find("pen") and not low:find("pick") and not low:find("drop") then
+                        return txt
+                    end
+                end
+            end
+        end
+    end
+    return model and model.Name or "Creature"
+end
+
+local function makeRainbowSequence(hueOffset)
+    local keypoints = {}
+    local steps = 6
+    for i = 0, steps do
+        local t = i / steps
+        local h = (hueOffset + t) % 1
+        table.insert(keypoints, ColorSequenceKeypoint.new(t, Color3.fromHSV(h, 1, 1)))
+    end
+    return ColorSequence.new(keypoints)
+end
+
+local espEntries = {}
+local workspaceLabelConns = {}
+
+local function removeEspEntry(target)
+    local entry = espEntries[target]
+    if not entry then return end
+    if entry.bb then pcall(function() entry.bb:Destroy() end) end
+    if entry.hl then pcall(function() entry.hl:Destroy() end) end
+    if entry.box then pcall(function() entry.box:Destroy() end) end
+    if entry.beam then pcall(function() entry.beam:Destroy() end) end
+    if entry.att0 then pcall(function() entry.att0:Destroy() end) end
+    if entry.att1 then pcall(function() entry.att1:Destroy() end) end
+    if entry.line then pcall(function() entry.line:Destroy() end) end
+    espEntries[target] = nil
+end
+
+local function createVisualsForEntry(entry)
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "CreatureESP"
+    bb.Adornee = entry.target
+    bb.Size = UDim2.fromOffset(100, 36)
+    bb.ExtentsOffsetWorldSpace = Vector3.new(0, 1.8, 0)
+    bb.AlwaysOnTop = true
+    bb.MaxDistance = math.huge
+    bb.ResetOnSpawn = false
+    bb.Parent = espGui
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.fromScale(1, 1)
+    frame.BackgroundColor3 = Color3.fromRGB(20, 18, 12)
+    frame.BackgroundTransparency = 0.25
+    frame.BorderSizePixel = 0
+    frame.Parent = bb
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0.2, 0)
+    corner.Parent = frame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.5
+    stroke.Color = Color3.fromRGB(255, 215, 0)
+    stroke.Parent = frame
+
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.Name = "Title"
+    titleLbl.Size = UDim2.fromScale(0.94, 0.5)
+    titleLbl.Position = UDim2.fromScale(0.03, 0.04)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextScaled = true
+    titleLbl.TextColor3 = Color3.fromRGB(255, 225, 80)
+    titleLbl.TextStrokeTransparency = 0.3
+    titleLbl.Parent = frame
+
+    local rateLbl = Instance.new("TextLabel")
+    rateLbl.Name = "Rate"
+    rateLbl.Size = UDim2.fromScale(0.94, 0.44)
+    rateLbl.Position = UDim2.fromScale(0.03, 0.52)
+    rateLbl.BackgroundTransparency = 1
+    rateLbl.Font = Enum.Font.GothamBlack
+    rateLbl.TextScaled = true
+    rateLbl.TextColor3 = Color3.fromRGB(100, 255, 130)
+    rateLbl.TextStrokeTransparency = 0.3
+    rateLbl.Parent = frame
+
+    -- BoxHandleAdornment renders at ANY distance & even on transparent parts
+    local adorneePart = getAdorneePart(entry.target)
+    local box = nil
+    if adorneePart then
+        box = Instance.new("BoxHandleAdornment")
+        box.Name = "CreatureBoxESP"
+        box.Adornee = adorneePart
+        box.AlwaysOnTop = true
+        box.ZIndex = 5
+        box.Transparency = 0.55
+        box.Color3 = Color3.fromRGB(255, 200, 0)
+        if entry.target:IsA("Model") then
+            local ok, bbCf, bbSize = pcall(function() return entry.target:GetBoundingBox() end)
+            if ok and bbSize then
+                box.Size = Vector3.new(math.max(bbSize.X, 4), math.max(bbSize.Y, 4), math.max(bbSize.Z, 4))
+                box.CFrame = adorneePart.CFrame:ToObjectSpace(bbCf)
+            else
+                box.Size = Vector3.new(6, 6, 6)
+            end
+        else
+            box.Size = Vector3.new(math.max(adorneePart.Size.X, 4), math.max(adorneePart.Size.Y, 4), math.max(adorneePart.Size.Z, 4))
+        end
+        box.Parent = espWorldFolder
+    end
+
+    -- Neon Rainbow Beam + AlwaysOnTop Rainbow Line from Character to Creature
+    local terrain = Workspace.Terrain
+    local att0, att1, beam, line
+    if terrain then
+        att0 = Instance.new("Attachment")
+        att0.Name = "EspBeamStart"
+        att0.Parent = terrain
+
+        att1 = Instance.new("Attachment")
+        att1.Name = "EspBeamEnd"
+        att1.Parent = terrain
+
+        beam = Instance.new("Beam")
+        beam.Name = "NeonRainbowBeam"
+        beam.Attachment0 = att0
+        beam.Attachment1 = att1
+        beam.LightEmission = 1
+        beam.LightInfluence = 0
+        beam.Brightness = 4
+        beam.FaceCamera = true
+        beam.Width0 = 0.5
+        beam.Width1 = 0.5
+        beam.Segments = 10
+        beam.Transparency = NumberSequence.new(0.05)
+        beam.Color = makeRainbowSequence(0)
+        beam.Parent = espWorldFolder
+
+        line = Instance.new("LineHandleAdornment")
+        line.Name = "RainbowTracerLine"
+        line.Adornee = terrain
+        line.AlwaysOnTop = true
+        line.ZIndex = -1 -- Keeps full color brightness
+        line.Thickness = 3
+        line.Transparency = 0
+        line.Color3 = Color3.fromHSV(0, 1, 1)
+        line.Visible = false
+        line.Parent = espWorldFolder
+    end
+
+    entry.bb = bb
+    entry.box = box
+    entry.att0 = att0
+    entry.att1 = att1
+    entry.beam = beam
+    entry.line = line
+    entry.adorneePart = adorneePart
+    entry.stroke = stroke
+    entry.titleLbl = titleLbl
+    entry.rateLbl = rateLbl
+end
+
+local function inspectWorkspaceBillboard(bb)
+    if not isAlive or not bb or not bb.Parent or not bb:IsDescendantOf(Workspace) then
+        return
+    end
+    local target = getCreatureModelFromBillboard(bb)
+    if not target or target == Workspace or isPlayerCharacter(target) or isPenOrBasePet(target, bb) then
+        return
+    end
+    if not getAdorneePart(target) then
+        return
+    end
+
+    local bestVal = nil
+    local bestText = nil
+    for _, desc in ipairs(bb:GetDescendants()) do
+        if desc:IsA("TextLabel") then
+            local val = parseCashRate(desc.Text)
+            if val and (not bestVal or val > bestVal) then
+                bestVal = val
+                bestText = desc.Text
+            end
+        end
+    end
+
+    if bestVal and bestVal >= MIN_CREATURE_VALUE then
+        local gold = isGoldCreature(target, bb)
+        local cName = extractCreatureName(target, bb)
+        local entry = espEntries[target]
+        if not entry then
+            espEntries[target] = {
+                target = target,
+                value = bestVal,
+                isGold = gold,
+                name = cName,
+                rateText = bestText or formatCashRate(bestVal),
+                sourceBb = bb,
+            }
+        else
+            entry.value = bestVal
+            entry.isGold = gold
+            entry.name = cName
+            entry.rateText = bestText or formatCashRate(bestVal)
+            entry.sourceBb = bb
+        end
+    elseif espEntries[target] and espEntries[target].sourceBb == bb then
+        removeEspEntry(target)
+    end
+end
+
+local function inspectAttributeCreature(model)
+    if not isAlive or not model or not model.Parent or isPlayerCharacter(model) or isPenOrBasePet(model, nil) then
+        return
+    end
+    if not (model:IsA("Model") and getAdorneePart(model)) then
+        return
+    end
+    local bestVal = nil
+    for attrName, attrVal in pairs(model:GetAttributes()) do
+        if type(attrVal) == "number" and attrVal >= MIN_CREATURE_VALUE then
+            local ln = string.lower(attrName)
+            if ln:find("income") or ln:find("cps") or ln:find("cash") or ln:find("rate") or ln:find("value") then
+                if not bestVal or attrVal > bestVal then
+                    bestVal = attrVal
+                end
+            end
+        end
+    end
+    if bestVal then
+        local entry = espEntries[model]
+        if not entry then
+            espEntries[model] = {
+                target = model,
+                value = bestVal,
+                isGold = isGoldCreature(model, nil),
+                name = model.Name,
+                rateText = formatCashRate(bestVal),
+            }
+        elseif bestVal > entry.value then
+            entry.value = bestVal
+            entry.rateText = formatCashRate(bestVal)
+        end
+    end
+end
+
+local function hookWorkspaceLabel(lbl, bb)
+    if workspaceLabelConns[lbl] then return end
+    local conns = {}
+    workspaceLabelConns[lbl] = conns
+
+    table.insert(conns, lbl:GetPropertyChangedSignal("Text"):Connect(function()
+        if isAlive then
+            inspectWorkspaceBillboard(bb)
+        end
+    end))
+    table.insert(conns, lbl.AncestryChanged:Connect(function(_, parent)
+        if not parent or not lbl:IsDescendantOf(Workspace) then
+            for _, c in ipairs(conns) do
+                pcall(function() c:Disconnect() end)
+            end
+            workspaceLabelConns[lbl] = nil
+        end
+    end))
+end
+
+registerCleanup(function()
+    for _, conns in pairs(workspaceLabelConns) do
+        for _, c in ipairs(conns) do
+            pcall(function() c:Disconnect() end)
+        end
+    end
+    table.clear(workspaceLabelConns)
+    for target in pairs(espEntries) do
+        removeEspEntry(target)
+    end
+end)
+
+local function registerWorkspaceBillboard(bb)
+    for _, desc in ipairs(bb:GetDescendants()) do
+        if desc:IsA("TextLabel") then
+            hookWorkspaceLabel(desc, bb)
+        end
+    end
+    inspectWorkspaceBillboard(bb)
+end
+
+-- Initial scan of Workspace
+for _, desc in ipairs(Workspace:GetDescendants()) do
+    if desc:IsA("BillboardGui") then
+        registerWorkspaceBillboard(desc)
+    elseif desc:IsA("Model") then
+        inspectAttributeCreature(desc)
+    end
+end
+
+registerCleanup(Workspace.DescendantAdded:Connect(function(desc)
+    if not isAlive then return end
+    if desc:IsA("BillboardGui") then
+        task.defer(function()
+            if isAlive and desc.Parent then
+                registerWorkspaceBillboard(desc)
+            end
+        end)
+        task.delay(0.5, function()
+            if isAlive and desc.Parent then
+                registerWorkspaceBillboard(desc)
+            end
+        end)
+    elseif desc:IsA("TextLabel") then
+        local bb = desc:FindFirstAncestorOfClass("BillboardGui")
+        if bb then
+            hookWorkspaceLabel(desc, bb)
+            task.defer(function()
+                if isAlive and bb.Parent then
+                    inspectWorkspaceBillboard(bb)
+                end
+            end)
+        end
+    elseif desc:IsA("Model") then
+        task.defer(function()
+            if isAlive and desc.Parent then
+                inspectAttributeCreature(desc)
+            end
+        end)
+    end
+end))
+
+local function updateEspVisuals()
+    if not isAlive then return end
+
+    if not espEnabled then
+        for target, entry in pairs(espEntries) do
+            if not target.Parent or not target:IsDescendantOf(Workspace) then
+                removeEspEntry(target)
+            else
+                if entry.bb then entry.bb.Enabled = false end
+                if entry.hl then entry.hl.Enabled = false end
+                if entry.box then entry.box.Visible = false end
+                if entry.beam then entry.beam.Enabled = false end
+                if entry.line then entry.line.Visible = false end
+            end
+        end
+        return
+    end
+
+    local sorted = {}
+    for target, entry in pairs(espEntries) do
+        if not target.Parent or not target:IsDescendantOf(Workspace) then
+            removeEspEntry(target)
+        else
+            table.insert(sorted, entry)
+        end
+    end
+
+    table.sort(sorted, function(a, b)
+        if a.value ~= b.value then
+            return a.value > b.value
+        end
+        return (a.isGold and not b.isGold)
+    end)
+
+    local highestValue = sorted[1] and sorted[1].value or nil
+    local cam = Workspace.CurrentCamera
+    local camPos = cam and cam.CFrame.Position
+
+    for idx, entry in ipairs(sorted) do
+        if not entry.bb then
+            createVisualsForEntry(entry)
+        end
+
+        if not entry.adorneePart or not entry.adorneePart.Parent then
+            entry.adorneePart = getAdorneePart(entry.target)
+            if entry.box and entry.adorneePart then
+                entry.box.Adornee = entry.adorneePart
+            end
+        end
+
+        local isHighest = (highestValue ~= nil and entry.value == highestValue)
+
+        entry.bb.Enabled = true
+        local prefix = ""
+        if isHighest and entry.isGold then
+            prefix = "👑 HIGHEST ★ GOLD • "
+        elseif isHighest then
+            prefix = "👑 HIGHEST • "
+        elseif entry.isGold then
+            prefix = "★ GOLD • "
+        end
+        entry.titleLbl.Text = prefix .. entry.name
+
+        local distSuffix = ""
+        if camPos and entry.adorneePart then
+            local dist = math.floor((camPos - entry.adorneePart.Position).Magnitude)
+            distSuffix = string.format(" (%dm)", dist)
+        end
+        entry.rateLbl.Text = entry.rateText .. distSuffix
+
+        if isHighest then
+            entry.stroke.Color = Color3.fromRGB(255, 235, 60)
+            entry.titleLbl.TextColor3 = Color3.fromRGB(255, 240, 100)
+        elseif entry.isGold then
+            entry.stroke.Color = Color3.fromRGB(255, 200, 0)
+            entry.titleLbl.TextColor3 = Color3.fromRGB(255, 215, 40)
+        else
+            entry.stroke.Color = Color3.fromRGB(235, 185, 40)
+            entry.titleLbl.TextColor3 = Color3.fromRGB(255, 225, 130)
+        end
+
+        if entry.box then
+            entry.box.Visible = true
+            if isHighest then
+                entry.box.Color3 = Color3.fromRGB(255, 235, 60)
+                entry.box.Transparency = 0.4
+            elseif entry.isGold then
+                entry.box.Color3 = Color3.fromRGB(255, 200, 0)
+                entry.box.Transparency = 0.5
+            else
+                entry.box.Color3 = Color3.fromRGB(255, 180, 40)
+                entry.box.Transparency = 0.6
+            end
+        end
+
+        if idx <= MAX_HIGHLIGHTS then
+            if not entry.hl then
+                local hl = Instance.new("Highlight")
+                hl.Name = "CreatureHighlight"
+                hl.Adornee = entry.target
+                hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                hl.Parent = espWorldFolder
+                entry.hl = hl
+            end
+            entry.hl.Enabled = true
+            if isHighest then
+                entry.hl.FillColor = Color3.fromRGB(255, 215, 0)
+                entry.hl.OutlineColor = Color3.fromRGB(255, 255, 220)
+                entry.hl.FillTransparency = 0.35
+                entry.hl.OutlineTransparency = 0
+            elseif entry.isGold then
+                entry.hl.FillColor = Color3.fromRGB(255, 195, 0)
+                entry.hl.OutlineColor = Color3.fromRGB(255, 245, 150)
+                entry.hl.FillTransparency = 0.45
+                entry.hl.OutlineTransparency = 0
+            else
+                entry.hl.FillColor = Color3.fromRGB(255, 180, 40)
+                entry.hl.OutlineColor = Color3.fromRGB(255, 230, 140)
+                entry.hl.FillTransparency = 0.55
+                entry.hl.OutlineTransparency = 0.1
+            end
+        elseif entry.hl then
+            entry.hl.Enabled = false
+        end
+    end
+end
+
+-- Update billboard size, neon rainbow beam & tracer line every frame
+registerCleanup(RunService.RenderStepped:Connect(function()
+    if not isAlive or not espEnabled then return end
+    local cam = Workspace.CurrentCamera
+    local camPos = cam and cam.CFrame.Position
+    local hrp = getHRP()
+    local startPos = hrp and hrp.Position
+    local hue = (os.clock() * 0.45) % 1
+    local rainbowSeq = makeRainbowSequence(hue)
+    local lineColor = Color3.fromHSV(hue, 1, 1)
+
+    for _, entry in pairs(espEntries) do
+        local part = entry.adorneePart
+        if part and part.Parent then
+            local targetPos = part.Position
+
+            if entry.bb and entry.bb.Enabled and camPos then
+                local dist = (camPos - targetPos).Magnitude
+                local w = math.clamp(math.floor(9000 / math.max(dist, 1)), 42, 220)
+                local h = math.floor(w * 0.36)
+                entry.bb.Size = UDim2.fromOffset(w, h)
+            end
+
+            if startPos then
+                local lineDist = (targetPos - startPos).Magnitude
+                if entry.att0 and entry.att1 and entry.beam then
+                    entry.att0.WorldPosition = startPos
+                    entry.att1.WorldPosition = targetPos
+                    entry.beam.Color = rainbowSeq
+                    entry.beam.Enabled = (lineDist > 0.5)
+                end
+                if entry.line then
+                    if lineDist > 0.5 then
+                        entry.line.Length = lineDist
+                        entry.line.CFrame = CFrame.lookAt(startPos, targetPos)
+                        entry.line.Color3 = lineColor
+                        entry.line.Visible = true
+                    else
+                        entry.line.Visible = false
+                    end
+                end
+            else
+                if entry.beam then entry.beam.Enabled = false end
+                if entry.line then entry.line.Visible = false end
+            end
+        else
+            if entry.beam then entry.beam.Enabled = false end
+            if entry.line then entry.line.Visible = false end
+        end
+    end
+end))
+
+local lastEspUpdate = 0
+registerCleanup(RunService.Heartbeat:Connect(function()
+    if not isAlive then return end
+    local now = os.clock()
+    if now - lastEspUpdate >= 0.25 then
+        lastEspUpdate = now
+        updateEspVisuals()
+    end
+end))
+
+local function toggleEsp()
+    espEnabled = not espEnabled
+    if espEnabled then
+        espBtn.Text = "ESP: ON"
+        espBtn.BackgroundColor3 = Color3.fromRGB(160, 125, 20)
+    else
+        espBtn.Text = "ESP: OFF"
+        espBtn.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+    end
+    updateEspVisuals()
+end
+
+-- ============================================================================
+-- ANTI-STAMINA DRAIN LOGIC
+-- ============================================================================
+local trackedStaminaValues = {}
+local trackedStaminaAttrs = {}
+local trackedStaminaTables = {}
+local scannedTableSet = {}
+
+local function isStaminaName(name)
+    if type(name) ~= "string" then return false end
+    local lower = string.lower(name)
+    if not lower:find("stamina") then return false end
+    if lower:find("max") or lower:find("regen") or lower:find("pack") or lower:find("shop") or lower:find("buy") then
+        return false
+    end
+    return true
+end
+
+local function isMaxStaminaName(name)
+    if type(name) ~= "string" then return false end
+    local lower = string.lower(name)
+    return lower:find("max") ~= nil and lower:find("stamina") ~= nil
+end
+
+local function findSiblingMaxValue(valObj)
+    local parent = valObj.Parent
+    if not parent then return nil end
+    for _, child in ipairs(parent:GetChildren()) do
+        if (child:IsA("NumberValue") or child:IsA("IntValue")) and isMaxStaminaName(child.Name) then
+            return child
+        end
+    end
+    return nil
+end
+
+local function registerStaminaContainer(container)
+    if not container then return end
+
+    local attrs = container:GetAttributes()
+    local maxAttrName = nil
+    for attrName in pairs(attrs) do
+        if isMaxStaminaName(attrName) then
+            maxAttrName = attrName
+            break
+        end
+    end
+
+    for attrName, attrVal in pairs(attrs) do
+        if type(attrVal) == "number" and isStaminaName(attrName) then
+            local key = tostring(container) .. ":" .. attrName
+            if not trackedStaminaAttrs[key] then
+                trackedStaminaAttrs[key] = {
+                    inst = container,
+                    attr = attrName,
+                    maxAttr = maxAttrName,
+                    bestMax = math.max(attrVal, 100),
+                }
+            end
+        end
+    end
+
+    for _, desc in ipairs(container:GetDescendants()) do
+        if (desc:IsA("NumberValue") or desc:IsA("IntValue")) and isStaminaName(desc.Name) then
+            if not trackedStaminaValues[desc] then
+                trackedStaminaValues[desc] = {
+                    obj = desc,
+                    maxObj = findSiblingMaxValue(desc),
+                    bestMax = math.max(desc.Value, 100),
+                }
+            end
+        end
+    end
+end
+
+local lastGcScan = 0
+local function scanClientStaminaTables()
+    if type(getgc) ~= "function" then return end
+    local now = os.clock()
+    if now - lastGcScan < 5 then return end
+    lastGcScan = now
+
+    pcall(function()
+        for _, obj in ipairs(getgc(true)) do
+            if type(obj) == "table" and not scannedTableSet[obj] then
+                local stamKey, maxKey
+                local stamVal, maxVal
+                local ok = pcall(function()
+                    for k, v in pairs(obj) do
+                        if type(k) == "string" and type(v) == "number" then
+                            if not stamKey and isStaminaName(k) then
+                                stamKey = k
+                                stamVal = v
+                            elseif not maxKey and (isMaxStaminaName(k) or string.lower(k) == "max") then
+                                maxKey = k
+                                maxVal = v
+                            end
+                        end
+                    end
+                end)
+                if ok and stamKey and maxKey and maxVal and maxVal > 0 and stamVal >= 0 then
+                    scannedTableSet[obj] = true
+                    table.insert(trackedStaminaTables, {
+                        tbl = obj,
+                        key = stamKey,
+                        maxKey = maxKey,
+                        bestMax = maxVal,
+                    })
+                end
+            end
+        end
+    end)
+end
+
+local function scanAllStamina()
+    registerStaminaContainer(player)
+    if player.Character then
+        registerStaminaContainer(player.Character)
+        local hum = player.Character:FindFirstChildOfClass("Humanoid")
+        if hum then
+            registerStaminaContainer(hum)
+        end
+    end
+    scanClientStaminaTables()
+end
+
+local function refillStamina()
+    for inst, info in pairs(trackedStaminaValues) do
+        if not inst.Parent then
+            trackedStaminaValues[inst] = nil
+        else
+            local targetMax = info.bestMax
+            if info.maxObj and info.maxObj.Parent and info.maxObj.Value > 0 then
+                targetMax = info.maxObj.Value
+            elseif inst.Value > targetMax then
+                info.bestMax = inst.Value
+                targetMax = inst.Value
+            end
+            if inst.Value < targetMax then
+                inst.Value = targetMax
+            end
+        end
+    end
+
+    for key, info in pairs(trackedStaminaAttrs) do
+        if not info.inst.Parent then
+            trackedStaminaAttrs[key] = nil
+        else
+            local cur = info.inst:GetAttribute(info.attr)
+            if type(cur) == "number" then
+                local targetMax = info.bestMax
+                if info.maxAttr then
+                    local mx = info.inst:GetAttribute(info.maxAttr)
+                    if type(mx) == "number" and mx > 0 then
+                        targetMax = mx
+                    end
+                elseif cur > targetMax then
+                    info.bestMax = cur
+                    targetMax = cur
+                end
+                if cur < targetMax then
+                    info.inst:SetAttribute(info.attr, targetMax)
+                end
+            end
+        end
+    end
+
+    for i = #trackedStaminaTables, 1, -1 do
+        local info = trackedStaminaTables[i]
+        pcall(function()
+            local cur = rawget(info.tbl, info.key)
+            local mx = rawget(info.tbl, info.maxKey)
+            if type(cur) == "number" and type(mx) == "number" and mx > 0 then
+                if cur < mx then
+                    rawset(info.tbl, info.key, mx)
+                end
+            end
+        end)
+    end
+end
+
+genv.MyScript_BlockStaminaRemote = true
+if not genv.MyScript_NamecallHooked
+    and type(hookmetamethod) == "function"
+    and type(getnamecallmethod) == "function"
+    and type(checkcaller) == "function"
+then
+    genv.MyScript_NamecallHooked = true
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+        if genv.MyScript_BlockStaminaRemote and not checkcaller() then
+            local method = getnamecallmethod()
+            if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" then
+                local ok, rName = pcall(function() return string.lower(self.Name) end)
+                if ok and rName:find("stamina") then
+                    if rName:find("drain")
+                        or rName:find("use")
+                        or rName:find("consume")
+                        or rName:find("remove")
+                        or rName:find("reduce")
+                        or rName:find("take")
+                        or rName:find("spend")
+                        or rName:find("decrease")
+                        or rName:find("deduct")
+                    then
+                        return nil
+                    end
+                end
+            end
+        end
+        return oldNamecall(self, ...)
+    end)
+end
+
+scanAllStamina()
+registerCleanup(RunService.Heartbeat:Connect(function()
+    if not isAlive then return end
+    refillStamina()
+end))
+
+-- Status toggle functions
+local function setOnline()
+    if savePosition() then
+        isOnline = true
+        lastAutoTp = 0
+        scanAllStamina()
+        status.Text = "Status: Online"
+        status.TextColor3 = Color3.fromRGB(0, 255, 0)
+    else
+        isOnline = false
+        status.Text = "Status: No Char"
+        status.TextColor3 = Color3.fromRGB(255, 165, 0)
+    end
+end
+
+local function setOffline()
+    isOnline = false
+    teleportBack()
+    status.Text = "Status: Offline"
+    status.TextColor3 = Color3.fromRGB(255, 0, 0)
+end
+
+local function triggerAutoReturn()
+    if not isAlive or not isOnline then
+        return
+    end
+    local now = os.clock()
+    if now - lastAutoTp < AUTO_TP_COOLDOWN then
+        return
+    end
+    lastAutoTp = now
+    teleportBack()
+end
+
+-- ============================================================================
+-- AUTO-DETECT DROP MESSAGE / HELD CREATURE LOGIC
+-- ============================================================================
+local function isDropText(rawText)
+    if type(rawText) ~= "string" or rawText == "" then
+        return false
+    end
+    local lower = string.lower(rawText):gsub("^%s+", ""):gsub("%s+$", "")
+    if lower == "" then
+        return false
+    end
+    if lower:find("drop%s*rate") or lower:find("drop%s*chance") or lower:find("dropdown") or lower:find("airdrop") then
+        return false
+    end
+    if lower == "drop"
+        or lower:find("^drop[%s!%.]+")
+        or lower:find("[%s]+drop$")
+        or lower:find("[%s]+drop[%s!%.]+")
+        or lower:find("to%s+drop")
+        or lower:find("drop%s+pet")
+        or lower:find("drop%s+creature")
+        or lower:find("drop%s+animal")
+        or lower:find("drop%s+item")
+        or lower:find("put%s+down")
+    then
+        return true
+    end
+    return false
+end
+
+local function isDropName(rawName)
+    if type(rawName) ~= "string" or rawName == "" then
+        return false
+    end
+    local lower = string.lower(rawName)
+    if lower:find("droprate") or lower:find("dropchance") or lower:find("dropdown") or lower:find("airdrop") then
+        return false
+    end
+    if lower == "drop"
+        or lower:find("^drop[_%-]?btn")
+        or lower:find("^drop[_%-]?button")
+        or lower:find("^drop[_%-]?prompt")
+        or lower:find("^drop[_%-]?msg")
+        or lower:find("^drop[_%-]?message")
+        or lower:find("^drop[_%-]?frame")
+        or lower:find("^drop[_%-]?pet")
+        or lower:find("^drop[_%-]?creature")
+    then
+        return true
+    end
+    return false
+end
+
+local function isActuallyVisible(inst)
+    local current = inst
+    while current and current ~= playerGui do
+        if current:IsA("GuiObject") then
+            if not current.Visible then
+                return false
+            end
+        elseif current:IsA("LayerCollector") then
+            if not current.Enabled then
+                return false
+            end
+        end
+        current = current.Parent
+    end
+    return current == playerGui
+end
+
+local function checkGuiObject(inst)
+    if not isAlive or not isOnline then
+        return false
+    end
+    if inst == screenGui or inst:IsDescendantOf(screenGui) or inst == espGui or inst:IsDescendantOf(espGui) then
+        return false
+    end
+    if not inst:IsDescendantOf(playerGui) then
+        return false
+    end
+    if not isActuallyVisible(inst) then
+        return false
+    end
+
+    if (inst:IsA("TextLabel") or inst:IsA("TextButton")) and isDropText(inst.Text) then
+        triggerAutoReturn()
+        return true
+    end
+
+    if inst:IsA("GuiObject") and isDropName(inst.Name) then
+        triggerAutoReturn()
+        return true
+    end
+
+    return false
+end
+
+local function checkGuiSubtree(root)
+    if not isAlive or not isOnline then
+        return
+    end
+    if checkGuiObject(root) then
+        return
+    end
+    for _, desc in ipairs(root:GetDescendants()) do
+        if not isOnline then
+            break
+        end
+        if checkGuiObject(desc) then
+            return
+        end
+    end
+end
+
+local watchedConns = {}
+
+local function unwatchInstance(inst)
+    local conns = watchedConns[inst]
+    if conns then
+        for _, c in ipairs(conns) do
+            pcall(function() c:Disconnect() end)
+        end
+        watchedConns[inst] = nil
+    end
+end
+
+local function watchGuiInstance(inst)
+    if watchedConns[inst]
+        or inst == screenGui or inst:IsDescendantOf(screenGui)
+        or inst == espGui or inst:IsDescendantOf(espGui)
+    then
+        return
+    end
+
+    local conns = {}
+    watchedConns[inst] = conns
+
+    if inst:IsA("GuiObject") then
+        table.insert(conns, inst:GetPropertyChangedSignal("Visible"):Connect(function()
+            if inst.Visible and isOnline then
+                checkGuiSubtree(inst)
+            end
+        end))
+    elseif inst:IsA("LayerCollector") then
+        table.insert(conns, inst:GetPropertyChangedSignal("Enabled"):Connect(function()
+            if inst.Enabled and isOnline then
+                checkGuiSubtree(inst)
+            end
+        end))
+    end
+
+    if inst:IsA("TextLabel") or inst:IsA("TextButton") then
+        table.insert(conns, inst:GetPropertyChangedSignal("Text"):Connect(function()
+            if isOnline then
+                checkGuiObject(inst)
+            end
+        end))
+    end
+
+    table.insert(conns, inst.AncestryChanged:Connect(function(_, parent)
+        if not parent or not inst:IsDescendantOf(playerGui) then
+            unwatchInstance(inst)
+        end
+    end))
+end
+
+registerCleanup(function()
+    for inst in pairs(watchedConns) do
+        unwatchInstance(inst)
+    end
+    table.clear(watchedConns)
+end)
+
+for _, desc in ipairs(playerGui:GetDescendants()) do
+    watchGuiInstance(desc)
+end
+
+registerCleanup(playerGui.DescendantAdded:Connect(function(desc)
+    if not isAlive then return end
+    watchGuiInstance(desc)
+    if isOnline then
+        checkGuiObject(desc)
+        task.defer(function()
+            if isAlive and isOnline and desc.Parent then
+                checkGuiObject(desc)
+            end
+        end)
+    end
+end))
+
+registerCleanup(ProximityPromptService.PromptShown:Connect(function(prompt)
+    if not isAlive or not isOnline then return end
+    if isDropText(prompt.ActionText) or isDropText(prompt.ObjectText) then
+        triggerAutoReturn()
+    end
+end))
+
+-- Character-level creature hold & stamina hook
+local charConns = {}
+
+local function clearCharConns()
+    for _, c in ipairs(charConns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(charConns)
+end
+
+registerCleanup(clearCharConns)
+
+local function hasCreatureTag(inst)
+    if inst:IsA("Tool") and inst.Name ~= "Attack" and inst.Name ~= "Wings" then
+        return true
+    end
+    if inst:IsA("BillboardGui") or inst:IsA("Model") or inst:IsA("BasePart") then
+        for _, d in ipairs(inst:GetDescendants()) do
+            if d:IsA("TextLabel") and (d.Text:find("/s") or d.Text:find("%$")) then
+                return true
+            end
+        end
+        if inst:IsA("ProximityPrompt") and (isDropText(inst.ActionText) or isDropText(inst.ObjectText)) then
+            return true
+        end
+    end
+    return false
+end
+
+local function hookCharacter(char)
+    clearCharConns()
+    if not char then return end
+
+    registerStaminaContainer(char)
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        registerStaminaContainer(hum)
+    end
+    scanClientStaminaTables()
+
+    table.insert(charConns, char.ChildAdded:Connect(function(child)
+        if not isAlive then return end
+        if (child:IsA("NumberValue") or child:IsA("IntValue")) and isStaminaName(child.Name) then
+            registerStaminaContainer(char)
+        elseif child:IsA("Humanoid") then
+            registerStaminaContainer(child)
+        end
+
+        if not isOnline then return end
+        if hasCreatureTag(child) then
+            triggerAutoReturn()
+            return
+        end
+        task.defer(function()
+            if isAlive and isOnline and child.Parent == char and hasCreatureTag(child) then
+                triggerAutoReturn()
+            end
+        end)
+    end))
+
+    table.insert(charConns, char.AttributeChanged:Connect(function(attrName)
+        if not isAlive then return end
+        if isStaminaName(attrName) then
+            registerStaminaContainer(char)
+        end
+        if not isOnline then return end
+        local lower = string.lower(attrName)
+        if lower:find("hold") or lower:find("carry") or lower:find("grab") then
+            local val = char:GetAttribute(attrName)
+            if val and val ~= "" and val ~= 0 then
+                triggerAutoReturn()
+            end
+        end
+    end))
+end
+
+if player.Character then
+    hookCharacter(player.Character)
+end
+registerCleanup(player.CharacterAdded:Connect(hookCharacter))
+
+-- ============================================================================
+-- CONNECTIONS
+-- ============================================================================
+registerCleanup(onBtn.MouseButton1Click:Connect(setOnline))
+registerCleanup(offBtn.MouseButton1Click:Connect(setOffline))
+registerCleanup(saveBtn.MouseButton1Click:Connect(onSaveClicked))
+registerCleanup(loadBtn.MouseButton1Click:Connect(onLoadClicked))
+registerCleanup(espBtn.MouseButton1Click:Connect(toggleEsp))
+registerCleanup(destroyBtn.MouseButton1Click:Connect(cleanup))
