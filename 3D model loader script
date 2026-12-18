@@ -1,3 +1,4 @@
+
 -- ============================================================================
 -- PREVIOUS SCRIPT INSTANCE KILL SWITCH & CLEANUP MANAGER
 -- ============================================================================
@@ -42,40 +43,45 @@ end
 -- ============================================================================
 -- CONFIGURATION & STATE
 -- ============================================================================
-local FOLDER_NAME = "RobloxR64Noob_Builder"
-local OBJ_URL = "https://raw.githubusercontent.com/ScpGuest666/Image-loader/refs/heads/main/Noob.obj"
+local FOLDER_NAME = "Blackbird"
+local OBJ_URL = "https://raw.githubusercontent.com/ScpGuest666/Image-loader/refs/heads/main/SR71%20BlackBird.obj"
 local COLOR_RADIUS = 30
+
+local FILL_COLOR_UNVERIFIED = Color3.fromRGB(255, 0, 255)
+local FILL_COLOR_VERIFIED = Color3.fromRGB(0, 230, 90)
 
 local buildSpeedModes = {
     {
         label = "Mode: Normal",
         color = Color3.fromRGB(70, 100, 140),
+        allAtOnce = false,
         chunkSize = 60,
-        maxInFlight = 60,
+        waveSize = 60,
         pollStep = 0.03,
-        stallTimeout = 2.0,
-        betweenChunkDelay = 0.02,
-        yieldEvery = 60
+        waveTimeout = 15,
+        betweenChunkDelay = 0.02
     },
     {
         label = "Mode: Fast",
         color = Color3.fromRGB(0, 150, 210),
+        allAtOnce = false,
         chunkSize = 400,
-        maxInFlight = 200,
+        waveSize = 200,
         pollStep = 0,
-        stallTimeout = 0.8,
-        betweenChunkDelay = 0,
-        yieldEvery = 150
+        waveTimeout = 18,
+        betweenChunkDelay = 0
     },
     {
         label = "Mode: Turbo",
         color = Color3.fromRGB(220, 90, 20),
+        allAtOnce = true,
         chunkSize = 100000,
-        maxInFlight = 400,
+        waveSize = 100000,
         pollStep = 0,
-        stallTimeout = 0.6,
-        betweenChunkDelay = 0,
-        yieldEvery = 250
+        stallTimeout = 2.5,
+        yieldEverySpawn = 300,
+        yieldEveryScale = 350,
+        betweenChunkDelay = 0
     }
 }
 local currentBuildModeIndex = 1
@@ -268,7 +274,7 @@ buildButton.Font = Enum.Font.GothamBold
 buildButton.TextScaled = true
 Instance.new("UICorner", buildButton).CornerRadius = UDim.new(0, 4)
 
--- Row 4: Split / Color / Mode: (no UI expansion)
+-- Row 4: Split / Color / Mode:
 local splitButton = Instance.new("TextButton")
 splitButton.Parent = innerContainer
 splitButton.BackgroundColor3 = Color3.fromRGB(110, 60, 10)
@@ -358,6 +364,7 @@ local function equipToolFast(char, humanoid, names)
                 task.wait()
                 timeout += 1
             end
+            task.wait(0.05)
             return found, true
         end
     end
@@ -470,6 +477,21 @@ local function getAxisDirForDimension(cframe, size, targetDim)
     else
         return cframe.LookVector
     end
+end
+
+local function isBlockVerifiedScaled(prim, targetCFrame, targetSize)
+    if not prim or not prim.Parent then return false end
+    if (prim.Position - targetCFrame.Position).Magnitude > 0.35 then
+        return false
+    end
+    local sz = prim.Size
+    local s1, s2, s3 = sort3(sz.X, sz.Y, sz.Z)
+    local t1, t2, t3 = sort3(
+        math.max(0.05, targetSize.X),
+        math.max(0.05, targetSize.Y),
+        math.max(0.05, targetSize.Z)
+    )
+    return math.abs(s1 - t1) <= 0.15 and math.abs(s2 - t2) <= 0.15 and math.abs(s3 - t3) <= 0.15
 end
 
 local function buildOwnedSpatialGrid(playerFolder)
@@ -607,7 +629,7 @@ local function syncBuiltBlocksFromWorld(includeFillParts, noYield)
 end
 
 -- ============================================================================
--- 2D MATH HELPERS & COPLANAR FACE MERGING (TRIANGLES -> QUADS -> PANELS)
+-- 2D MATH HELPERS & COPLANAR FACE MERGING (STRICTLY PLANAR ONLY)
 -- ============================================================================
 local function v2(x, y)
     return { x = x, y = y }
@@ -706,7 +728,7 @@ local function check3DQuadConvexPlanar(verts4, center, normal, tol)
 end
 
 local function mergeCoplanarTrianglesToQuads(facesList)
-    local planarTol = math.max(0.015, lineThickness * 0.06)
+    local planarTol = math.max(0.012, lineThickness * 0.05)
 
     for _, maxRectCos in ipairs({ 0.12, 1.0 }) do
         local edgeLookup = {}
@@ -729,7 +751,7 @@ local function mergeCoplanarTrianglesToQuads(facesList)
                 local fA = facesList[pair[1]]
                 local fB = facesList[pair[2]]
                 if not fA.mergedAway and not fB.mergedAway and #fA.worldVerts == 3 and #fB.worldVerts == 3 then
-                    if fA.outwardNormal:Dot(fB.outwardNormal) >= 0.996 then
+                    if fA.outwardNormal:Dot(fB.outwardNormal) >= 0.9985 then
                         local idsA, idsB = fA.objIndices, fB.objIndices
                         local vA, vB = fA.worldVerts, fB.worldVerts
                         local iaFound, ibFound = nil, nil
@@ -786,7 +808,7 @@ local function mergeCoplanarTrianglesToQuads(facesList)
 end
 
 local function mergeCoplanarQuads(facesList)
-    local planarTol = math.max(0.015, lineThickness * 0.06)
+    local planarTol = math.max(0.012, lineThickness * 0.05)
 
     for _, f in ipairs(facesList) do
         f.mergedAway = f.mergedAway or false
@@ -828,7 +850,7 @@ local function mergeCoplanarQuads(facesList)
                 local fA = facesList[pair[1]]
                 local fB = facesList[pair[2]]
                 if not fA.mergedAway and not fB.mergedAway and fA.isPlanarQuad and fB.isPlanarQuad then
-                    if fA.outwardNormal:Dot(fB.outwardNormal) >= 0.998 then
+                    if fA.outwardNormal:Dot(fB.outwardNormal) >= 0.9985 then
                         if isFacePlanar(fB.worldVerts, fA.defaultCenter, fA.outwardNormal, planarTol) then
                             local idsA, idsB = fA.objIndices, fB.objIndices
                             local vA, vB = fA.worldVerts, fB.worldVerts
@@ -927,7 +949,7 @@ local function mergeCoplanarQuads(facesList)
 end
 
 -- ============================================================================
--- SIZE-AWARE ZERO-GAP MULTI-BLOCK FILLER
+-- VERIFIED ZERO-GAP + FEWEST-BLOCK MULTI-BLOCK FILLER
 -- ============================================================================
 local function signedDistPoly2D(p, verts)
     local minDist = 1e9
@@ -1047,14 +1069,14 @@ local function getTriangleInscribedRect(pA, pB, pC)
     }
 end
 
-local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, edgeIsCrease, candidateAngles, t)
+local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, edgeIsCrease, candidateAngles, smoothRelax)
     local n = #verts
     local bestRect = nil
     local bestCovCount = 0
     local bestArea = 0
 
-    local fracsDown = { 0.0, 0.25, 0.65, 1.0 }
-    local fracsUp = { 0.0, 0.25, 0.65, 1.0 }
+    local fracsDown = { 0.0, 0.2, 0.6, 1.0 }
+    local fracsUp = { 0.0, 0.2, 0.6, 1.0 }
 
     for _, ang in ipairs(candidateAngles) do
         local ux, uy = ang.ux, ang.uy
@@ -1064,7 +1086,7 @@ local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, e
         local yLow, yHigh = -1e9, 1e9
         for k = 1, n do
             local c0 = v2Dot(v2Sub(seedPt, verts[k]), edgesN[k])
-            if not edgeIsCrease[k] then c0 += t * 0.06 end
+            if not edgeIsCrease[k] then c0 += smoothRelax end
             if c0 < 0 and c0 > -1e-6 then c0 = 0 end
             local slopeY = v2Dot(uy, edgesN[k])
             if slopeY > 1e-9 then
@@ -1095,7 +1117,7 @@ local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, e
                             local basePt = v2Add(seedPt, v2Scale(uy, dy))
                             for k = 1, n do
                                 local c0 = v2Dot(v2Sub(basePt, verts[k]), edgesN[k])
-                                if not edgeIsCrease[k] then c0 += t * 0.06 end
+                                if not edgeIsCrease[k] then c0 += smoothRelax end
                                 if c0 < 0 and c0 > -1e-5 then c0 = 0 end
                                 local slopeX = v2Dot(ux, edgesN[k])
                                 if slopeX > 1e-9 then
@@ -1142,9 +1164,61 @@ local function findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, e
     return bestRect, bestCovCount
 end
 
+local function buildScaleInvariantSampleCloud(verts, gverts, maxIn, maxSpan)
+    local n = #verts
+    local pts = {}
+    local minX, minY, maxX, maxY = 1e9, 1e9, -1e9, -1e9
+
+    local edgeSamples = math.clamp(math.ceil(maxSpan * 1.4), 12, 28)
+    for i = 1, n do
+        local p1 = gverts[i]
+        local p2 = gverts[(i % n) + 1]
+        minX = math.min(minX, p1.x); minY = math.min(minY, p1.y)
+        maxX = math.max(maxX, p1.x); maxY = math.max(maxY, p1.y)
+        for s = 0, edgeSamples do
+            table.insert(pts, v2Add(p1, v2Scale(v2Sub(p2, p1), s / edgeSamples)))
+        end
+    end
+
+    for _, fracIn in ipairs({ 0.03, 0.09, 0.18, 0.30 }) do
+        local rAmt = maxIn * fracIn
+        if rAmt > 1e-4 then
+            local ringInsets = {}
+            for k = 1, n do ringInsets[k] = rAmt end
+            local ring = polyInset2D(verts, ringInsets)
+            if ring then
+                local ringSamples = math.clamp(math.ceil(maxSpan * 0.9), 8, 16)
+                for i = 1, n do
+                    local p1 = ring[i]
+                    local p2 = ring[(i % n) + 1]
+                    for s = 0, ringSamples do
+                        table.insert(pts, v2Add(p1, v2Scale(v2Sub(p2, p1), s / ringSamples)))
+                    end
+                end
+            end
+        end
+    end
+
+    local gridSteps = math.clamp(math.ceil(maxSpan * 1.1), 14, 22)
+    local dx = maxX - minX
+    local dy = maxY - minY
+    for gx = 0, gridSteps do
+        local x = minX + (gx / gridSteps) * dx
+        for gy = 0, gridSteps do
+            local y = minY + (gy / gridSteps) * dy
+            local p = v2(x, y)
+            if signedDistPoly2D(p, gverts) >= -1e-5 then
+                table.insert(pts, p)
+            end
+        end
+    end
+
+    return pts
+end
+
 local function fillConvexPolygon2D(verts, t, edgeIsCrease)
     local n = #verts
-    if n < 3 then return {} end
+    if n < 3 then return {}, true end
 
     local edgesU, edgesN, edgesL = {}, {}, {}
     local perim = 0
@@ -1152,7 +1226,7 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
         local p1 = verts[i]
         local p2 = verts[(i % n) + 1]
         local u, len = v2Unit(v2Sub(p2, p1))
-        if len < 1e-6 then return {} end
+        if len < 1e-6 then return {}, true end
         edgesU[i] = u
         edgesN[i] = v2(-u.y, u.x)
         edgesL[i] = len
@@ -1169,34 +1243,52 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
         cy += p1.y
     end
     area = math.abs(area)
-    if area < 1e-7 then return {} end
+    if area < 1e-7 then return {}, true end
     local centroid = v2(cx / n, cy / n)
     local maxIn = math.max(signedDistPoly2D(centroid, verts), 2.0 * area / perim)
 
-    -- Fast-path for near-exact rectangles (1 block)
-    if n == 4 then
+    local maxSpan = 0
+    for i = 1, n do
+        for j = i + 1, n do
+            local d = v2Len(v2Sub(verts[i], verts[j]))
+            if d > maxSpan then maxSpan = d end
+        end
+    end
+
+    -- Outline lines cover +-0.5*t around crease edges, so dCrease up to 0.42*t leaves 0 gap while saving tons of corner blocks!
+    -- Smooth edges use slight overlap (smoothRelax) so diagonal smooth joints seal in 1-4 blocks without micro-chasing.
+    local dCrease = math.min(t * 0.42, maxIn * 0.35)
+    local dSmooth = math.min(t * 0.12, maxIn * 0.15)
+    local smoothRelax = math.min(t * 0.18, maxIn * 0.12)
+
+    local insets = {}
+    local allCrease = true
+    for i = 1, n do
+        insets[i] = edgeIsCrease[i] and dCrease or dSmooth
+        if not edgeIsCrease[i] then allCrease = false end
+    end
+
+    local gverts = polyInset2D(verts, insets)
+    if not gverts then
+        -- If outline lines already cover 100% of this small crease face, 0 extra fill blocks are needed!
+        if allCrease and maxIn <= t * 0.48 then
+            return {}, true
+        end
+        -- Otherwise fall back to 1 core block for tiny smooth faces
+        gverts = nil
+    end
+
+    -- Strict rectangle fast-path: 1 block if all 4 gverts corners lie inside
+    if gverts and n == 4 then
         local isRect = true
         for i = 1, 4 do
-            if math.abs(v2Dot(edgesU[i], edgesU[(i % 4) + 1])) > 0.04 then
+            if math.abs(v2Dot(edgesU[i], edgesU[(i % 4) + 1])) > 0.03 then
                 isRect = false
                 break
             end
         end
         if isRect then
             local ux, uy = edgesU[1], edgesN[1]
-            local minX, maxX, minY, maxY = 1e9, -1e9, 1e9, -1e9
-            for k = 1, 4 do
-                local d = v2Sub(verts[k], verts[1])
-                local px, py = v2Dot(d, ux), v2Dot(d, uy)
-                minX = math.min(minX, px); maxX = math.max(maxX, px)
-                minY = math.min(minY, py); maxY = math.max(maxY, py)
-            end
-            if maxIn <= t * 1.5 then
-                return {{
-                    center = v2Add(verts[1], v2Add(v2Scale(ux, 0.5 * (minX + maxX)), v2Scale(uy, 0.5 * (minY + maxY)))),
-                    ux = ux, uy = uy, w = maxX - minX, h = maxY - minY
-                }}
-            end
             local maxH = 0
             for k = 1, 4 do
                 local h = v2Dot(v2Sub(verts[k], verts[1]), uy)
@@ -1207,23 +1299,35 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
                 local basePt = v2Add(verts[1], v2Scale(uy, y))
                 for k = 1, 4 do
                     local c0 = v2Dot(v2Sub(basePt, verts[k]), edgesN[k])
+                    if not edgeIsCrease[k] then c0 += smoothRelax end
                     local slope = v2Dot(ux, edgesN[k])
                     if slope > 1e-9 then xMin = math.max(xMin, -c0 / slope)
                     elseif slope < -1e-9 then xMax = math.min(xMax, c0 / (-slope)) end
                 end
             end
             if xMax > xMin + 1e-5 and maxH > 1e-5 then
-                return {{
+                local r = {
                     center = v2Add(verts[1], v2Add(v2Scale(ux, 0.5 * (xMin + xMax)), v2Scale(uy, 0.5 * maxH))),
                     ux = ux, uy = uy, w = xMax - xMin, h = maxH
-                }}
+                }
+                local coversAll = true
+                for i = 1, 4 do
+                    if not pointInRect2D(gverts[i], r) then
+                        coversAll = false
+                        break
+                    end
+                end
+                if coversAll then
+                    return { r }, true
+                end
             end
         end
     end
 
+    -- 1A. Best Core inscribed rectangle (uses smoothRelax on smooth edges!)
     local bestCore = nil
     local bestArea = 0
-    local fracs = { 0.5, 0.72, 0.88, 0.98 }
+    local fracs = { 0.5, 0.68, 0.82, 0.94, 0.99 }
     for i = 1, n do
         local p1 = verts[i]
         local u = edgesU[i]
@@ -1241,6 +1345,7 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
                     local basePt = v2Add(p1, v2Scale(nor, y))
                     for k = 1, n do
                         local c0 = v2Dot(v2Sub(basePt, verts[k]), edgesN[k])
+                        if not edgeIsCrease[k] then c0 += smoothRelax end
                         local slope = v2Dot(u, edgesN[k])
                         if slope > 1e-9 then
                             xMin = math.max(xMin, -c0 / slope)
@@ -1263,27 +1368,23 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
         end
     end
 
-    if maxIn <= t * 0.65 and bestCore then
-        return { bestCore }
-    end
-
-    local dGap = math.min(t * 0.14, maxIn * 0.22)
-    local insets = {}
-    for i = 1, n do
-        insets[i] = edgeIsCrease[i] and dGap or 0.0
-    end
-    local gverts = polyInset2D(verts, insets)
     if not gverts then
-        gverts = verts
+        if bestCore then return { bestCore }, true end
+        return {}, true
     end
 
-    local isMediumFace = (maxIn <= t * 1.4)
+    -- Tiny micro-detail fast path: 1 single block!
+    if maxSpan <= t * 1.8 and maxIn <= t * 0.7 and bestCore then
+        return { bestCore }, true
+    end
+
+    local isSkinnyNeedle = (maxIn <= t * 0.65)
 
     -- Stage 1: Systematic candidate pool
     local candidates = {}
     if bestCore then table.insert(candidates, bestCore) end
 
-    if n == 3 and not isMediumFace then
+    if n == 3 and not isSkinnyNeedle then
         local rMain, subTris = getTriangleInscribedRect(verts[1], verts[2], verts[3])
         if rMain then
             table.insert(candidates, rMain)
@@ -1291,14 +1392,6 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
                 local rSub = getTriangleInscribedRect(st[1], st[2], st[3])
                 if rSub then table.insert(candidates, rSub) end
             end
-        end
-    end
-
-    local maxSpan = 0
-    for i = 1, n do
-        for j = i + 1, n do
-            local d = v2Len(v2Sub(verts[i], verts[j]))
-            if d > maxSpan then maxSpan = d end
         end
     end
 
@@ -1314,15 +1407,15 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
         if bisLen > 1e-6 then
             local perp = v2(-bis.y, bis.x)
             table.insert(candidateAngles, { ux = bis, uy = perp })
-            if not isMediumFace then
-                local dEdge = math.max(math.min(insets[i], insets[prevIdx]), math.max(dGap * 0.6, 0.02))
+            if not isSkinnyNeedle then
+                local dEdge = math.max(math.min(insets[i], insets[prevIdx]), math.min(maxIn * 0.06, 0.04))
                 local hw = dEdge / math.max(math.cos(halfTheta), 0.1)
 
                 for _, sgn in ipairs({ -1, 1 }) do
                     local dir = v2Scale(perp, sgn)
                     for k = 1, n do
                         local d0 = v2Dot(v2Sub(gV, verts[k]), edgesN[k])
-                        if not edgeIsCrease[k] then d0 += t * 0.06 end
+                        if not edgeIsCrease[k] then d0 += smoothRelax end
                         local slope = v2Dot(dir, edgesN[k])
                         if slope < -1e-9 then
                             hw = math.min(hw, d0 / (-slope))
@@ -1336,7 +1429,7 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
                         local fc = v2Add(gV, v2Scale(perp, sgn * hw))
                         for k = 1, n do
                             local d0 = v2Dot(v2Sub(fc, verts[k]), edgesN[k])
-                            if not edgeIsCrease[k] then d0 += t * 0.06 end
+                            if not edgeIsCrease[k] then d0 += smoothRelax end
                             local slope = v2Dot(bis, edgesN[k])
                             if slope < -1e-9 then
                                 lBis = math.min(lBis, d0 / (-slope))
@@ -1351,19 +1444,15 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
             end
         end
     end
+    local d45 = v2Unit(v2Add(edgesU[1], edgesN[1]))
+    table.insert(candidateAngles, { ux = d45, uy = v2(-d45.y, d45.x) })
 
+    local widthFracs = isSkinnyNeedle and { 1.0, 0.45 } or { 1.0, 0.50, 0.25, 0.12, 0.055 }
     local widths = {}
-    if isMediumFace then
-        widths = { maxIn, maxIn * 0.45 }
-    else
-        local w = maxIn * 1.02
-        local stepMin = math.max(dGap * 1.05, maxIn * 0.05)
-        while w > stepMin and #widths < 4 do
-            table.insert(widths, w)
-            w *= 0.45
-        end
-        if #widths == 0 or widths[#widths] > dGap * 1.8 then
-            table.insert(widths, math.max(dGap * 1.2, maxIn * 0.06))
+    for _, wf in ipairs(widthFracs) do
+        local wTry = maxIn * wf
+        if wTry >= math.max(0.02, maxIn * 0.04) then
+            table.insert(widths, wTry)
         end
     end
 
@@ -1377,6 +1466,7 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
                 local basePt = v2Add(p1, v2Scale(nor, y))
                 for k = 1, n do
                     local c0 = v2Dot(v2Sub(basePt, verts[k]), edgesN[k])
+                    if not edgeIsCrease[k] then c0 += smoothRelax end
                     local slope = v2Dot(u, edgesN[k])
                     if slope > 1e-9 then
                         xMin = math.max(xMin, -c0 / slope)
@@ -1394,50 +1484,8 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
         end
     end
 
-    -- Stage 2: Gap point cloud + minimal set-cover pruning
-    local gapPts = {}
-    local minX, minY, maxX, maxY = 1e9, 1e9, -1e9, -1e9
-    local edgeSamples = isMediumFace and 6 or 12
-    for i = 1, n do
-        local p1 = gverts[i]
-        local p2 = gverts[(i % n) + 1]
-        minX = math.min(minX, p1.x); minY = math.min(minY, p1.y)
-        maxX = math.max(maxX, p1.x); maxY = math.max(maxY, p1.y)
-        for s = 1, edgeSamples - 1 do
-            table.insert(gapPts, v2Add(p1, v2Scale(v2Sub(p2, p1), s / edgeSamples)))
-        end
-    end
-
-    local ringMuls = isMediumFace and { 2.5 } or { 2.2, 5.0, 8.5 }
-    for _, mul in ipairs(ringMuls) do
-        local rAmt = math.min(math.max(dGap, t * 0.08) * mul, maxIn * 0.8)
-        local ringInsets = {}
-        for k = 1, n do ringInsets[k] = rAmt end
-        local ring = polyInset2D(verts, ringInsets)
-        if ring then
-            for i = 1, n do
-                local p1 = ring[i]
-                local p2 = ring[(i % n) + 1]
-                for s = 0, 7 do
-                    table.insert(gapPts, v2Add(p1, v2Scale(v2Sub(p2, p1), s / 7)))
-                end
-            end
-        end
-    end
-
-    local gridSteps = isMediumFace and 7 or 12
-    local dx = maxX - minX
-    local dy = maxY - minY
-    for gx = 0, gridSteps do
-        local x = minX + (gx / gridSteps) * dx
-        for gy = 0, gridSteps do
-            local y = minY + (gy / gridSteps) * dy
-            local p = v2(x, y)
-            if signedDistPoly2D(p, gverts) >= -1e-5 then
-                table.insert(gapPts, p)
-            end
-        end
-    end
+    -- Stage 2: Scale-invariant dense point cloud & greedy set cover
+    local verifyPts = buildScaleInvariantSampleCloud(verts, gverts, maxIn, maxSpan)
 
     table.sort(candidates, function(a, b)
         return (a.w * a.h) > (b.w * b.h)
@@ -1445,7 +1493,7 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
 
     local used = {}
     local kept = {}
-    local uncoveredPts = gapPts
+    local uncoveredPts = verifyPts
 
     while #uncoveredPts > 0 do
         local bestIdx = nil
@@ -1475,8 +1523,8 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
         uncoveredPts = bestRem
     end
 
-    -- Stage 3: Zero-hole safety pass
-    local extraLimit = isMediumFace and 2 or 4
+    -- Stage 3: Iterative gap-detector loop until EVERY point in verifyPts is covered!
+    local extraLimit = isSkinnyNeedle and 2 or 10
     local extraIter = 0
     while #uncoveredPts > 0 and extraIter < extraLimit do
         extraIter += 1
@@ -1495,7 +1543,7 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
         end
 
         local seedPt = uncoveredPts[bestSeedIdx]
-        local winRect, winCov = findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, edgeIsCrease, candidateAngles, t)
+        local winRect, winCov = findBestRotatedRectForSeed(seedPt, uncoveredPts, verts, edgesN, edgeIsCrease, candidateAngles, smoothRelax)
         if winRect and winCov > 0 then
             table.insert(kept, winRect)
             local nextUncov = {}
@@ -1510,7 +1558,8 @@ local function fillConvexPolygon2D(verts, t, edgeIsCrease)
         end
     end
 
-    return kept
+    local isVerifiedComplete = (#uncoveredPts == 0)
+    return kept, isVerifiedComplete
 end
 
 local function pointInTriStrict2D(p, a, b, c)
@@ -1601,7 +1650,7 @@ end
 
 local function fillPlanarPolygon3D(worldVerts, outwardNormal, edgeIsCrease, parentFolder, partsOut)
     local n = #worldVerts
-    if n < 3 then return end
+    if n < 3 then return true end
 
     local center = Vector3.new(0, 0, 0)
     for _, p in ipairs(worldVerts) do center += p end
@@ -1660,9 +1709,13 @@ local function fillPlanarPolygon3D(worldVerts, outwardNormal, edgeIsCrease, pare
     local blockDepth = math.max(lineThickness, 0.05)
     local polys = triangulateCCW2D(pts2D, edgeIsCrease)
     local rectCounter = 0
+    local allPolysVerified = true
 
     for _, poly in ipairs(polys) do
-        local rects = fillConvexPolygon2D(poly.verts, lineThickness, poly.edgeIsCrease)
+        local rects, isVerified = fillConvexPolygon2D(poly.verts, lineThickness, poly.edgeIsCrease)
+        if not isVerified then
+            allPolysVerified = false
+        end
         for _, r in ipairs(rects) do
             if r.w > 1e-4 and r.h > 1e-4 then
                 rectCounter += 1
@@ -1692,7 +1745,7 @@ local function fillPlanarPolygon3D(worldVerts, outwardNormal, edgeIsCrease, pare
                 part.Material = Enum.Material.SmoothPlastic
                 part.TopSurface = Enum.SurfaceType.Smooth
                 part.BottomSurface = Enum.SurfaceType.Smooth
-                part.Color = Color3.fromRGB(255, 0, 255)
+                part.Color = FILL_COLOR_UNVERIFIED
                 part.Transparency = fillMode and 0 or 1
                 part.Size = Vector3.new(r.w, r.h, blockDepth)
                 part.CFrame = CFrame.fromMatrix(blockPos, rightVec, upVec, zVec)
@@ -1701,6 +1754,8 @@ local function fillPlanarPolygon3D(worldVerts, outwardNormal, edgeIsCrease, pare
             end
         end
     end
+
+    return allPolysVerified
 end
 
 local function buildFillPartsForFace(faceData, parentFolder)
@@ -1726,9 +1781,10 @@ local function buildFillPartsForFace(faceData, parentFolder)
         if d > maxPlaneDist then maxPlaneDist = d end
     end
 
+    local faceVerified = true
     local planarTol = math.max(0.01, lineThickness * 0.15)
     if n == 3 or (n >= 4 and maxPlaneDist <= planarTol) then
-        fillPlanarPolygon3D(verts, outwardNormal, creaseFlags, parentFolder, faceData.fillParts)
+        faceVerified = fillPlanarPolygon3D(verts, outwardNormal, creaseFlags, parentFolder, faceData.fillParts)
     elseif n == 4 then
         local d13 = (verts[3] - verts[1]).Magnitude
         local d24 = (verts[4] - verts[2]).Magnitude
@@ -1749,11 +1805,20 @@ local function buildFillPartsForFace(faceData, parentFolder)
             if tn.Magnitude > 1e-6 then
                 tn = tn.Unit
                 if tn:Dot(outwardNormal) < 0 then tn = -tn end
-                fillPlanarPolygon3D(tri.verts, tn, tri.edgeIsCrease, parentFolder, faceData.fillParts)
+                local okTri = fillPlanarPolygon3D(tri.verts, tn, tri.edgeIsCrease, parentFolder, faceData.fillParts)
+                if not okTri then faceVerified = false end
             end
         end
     else
-        fillPlanarPolygon3D(verts, outwardNormal, creaseFlags, parentFolder, faceData.fillParts)
+        faceVerified = fillPlanarPolygon3D(verts, outwardNormal, creaseFlags, parentFolder, faceData.fillParts)
+    end
+
+    faceData.fillVerified = faceVerified
+    local finalColor = faceData.fillVerified and FILL_COLOR_VERIFIED or FILL_COLOR_UNVERIFIED
+    for _, part in ipairs(faceData.fillParts) do
+        if part and part.Parent then
+            part.Color = finalColor
+        end
     end
 end
 
@@ -1785,7 +1850,7 @@ local function ensureAndSetFillVisibility(visible)
         if not face.fillBuilt then
             builtAnyNew = true
             buildFillPartsForFace(face, folder)
-            if i % 8 == 0 then
+            if i % 5 == 0 then
                 task.wait()
             end
         end
@@ -1793,8 +1858,10 @@ local function ensureAndSetFillVisibility(visible)
             break
         end
         if face.fillParts then
+            local targetCol = face.fillVerified and FILL_COLOR_VERIFIED or FILL_COLOR_UNVERIFIED
             for _, part in ipairs(face.fillParts) do
                 if part and part.Parent then
+                    part.Color = targetCol
                     part.Transparency = (not part:GetAttribute("Built")) and 0 or 1
                 end
             end
@@ -2027,7 +2094,8 @@ local function drawLayer(index)
                     rawNewell = newell,
                     outwardNormal = newell.Unit,
                     fillParts = {},
-                    fillBuilt = false
+                    fillBuilt = false,
+                    fillVerified = false
                 })
             end
         end
@@ -2061,7 +2129,7 @@ local function drawLayer(index)
         end
 
         for key, normals in pairs(edgeAdjNormals) do
-            if #normals == 2 and normals[1]:Dot(normals[2]) >= 0.96 then
+            if #normals == 2 and normals[1]:Dot(normals[2]) >= 0.90 then
                 smoothEdges[key] = true
             end
         end
@@ -2390,13 +2458,92 @@ local function paintSelectedBlocksInRadius()
 end
 
 -- ============================================================================
--- MULTI-PHASE PIPELINED SCALEHACK BUILDER (NORMAL / FAST / TURBO)
+-- VERIFIED ALL-AT-ONCE / WAVE SCALEHACK BUILDER (NORMAL / FAST / TURBO)
 -- ============================================================================
 local function resetBuildButtonUI()
     buildButton.BackgroundColor3 = Color3.fromRGB(0, 120, 210)
     buildButton.Text = "Build"
     isAutoBuilding = false
     buildCancelled = false
+end
+
+local function scaleAllAtOnce(scaleRF, itemsList, yieldEvery, stallTimeout)
+    local pending = 0
+    local launched = 0
+    local lastReply = os.clock()
+
+    for _, item in ipairs(itemsList) do
+        if not isAlive then break end
+        local model = item.model
+        local job = item.job
+        local prim = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+
+        if prim and prim.Parent then
+            prim:BreakJoints()
+            prim.Anchored = true
+            prim.CFrame = job.cframe
+
+            launched += 1
+            pending += 1
+            task.spawn(function()
+                pcall(function()
+                    scaleRF:InvokeServer(model, job.size, job.cframe)
+                end)
+                lastReply = os.clock()
+                pending -= 1
+            end)
+
+            if yieldEvery > 0 and launched % yieldEvery == 0 then
+                task.wait()
+            end
+        end
+    end
+
+    local waitStart = os.clock()
+    while pending > 0 and isAlive do
+        if (os.clock() - lastReply) > stallTimeout and (os.clock() - waitStart) > stallTimeout then
+            break
+        end
+        task.wait()
+    end
+end
+
+local function runScaleWaves(scaleRF, itemsList, waveSize, pollStep, waveTimeout)
+    for wStart = 1, #itemsList, waveSize do
+        if not isAlive then break end
+        local wEnd = math.min(wStart + waveSize - 1, #itemsList)
+        local pending = 0
+
+        for i = wStart, wEnd do
+            local item = itemsList[i]
+            local model = item.model
+            local job = item.job
+            local prim = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+
+            if prim and prim.Parent then
+                prim:BreakJoints()
+                prim.Anchored = true
+                prim.CFrame = job.cframe
+
+                pending += 1
+                task.spawn(function()
+                    pcall(function()
+                        scaleRF:InvokeServer(model, job.size, job.cframe)
+                    end)
+                    pending -= 1
+                end)
+            end
+        end
+
+        local waited = 0
+        while pending > 0 and waited < waveTimeout and isAlive do
+            if pollStep > 0 then
+                waited += task.wait(pollStep)
+            else
+                waited += task.wait()
+            end
+        end
+    end
 end
 
 local function buildCurrentLayerBlocks()
@@ -2419,6 +2566,7 @@ local function buildCurrentLayerBlocks()
 
     task.spawn(function()
         local totalBuilt = 0
+        local totalFailedScale = 0
         local totalPlanned = 0
 
         local ok, err = pcall(function()
@@ -2471,14 +2619,15 @@ local function buildCurrentLayerBlocks()
             end
             if buildCancelled or not isAlive then return end
 
-            -- Quick synchronous check (no forced waits) so already-built parts aren't duplicated
             syncBuiltBlocksFromWorld(fillMode, true)
             if buildCancelled or not isAlive then return end
+
+            local minBuildLineLen = fillMode and math.max(0.05, lineThickness * 0.6) or 0.05
 
             local jobs = {}
             for _, line in ipairs(activeLines) do
                 if line.priority and not line.isFilled and line.refPart then
-                    if not (fillMode and (mergedInternalEdges[line.edgeKey] or smoothEdges[line.edgeKey])) then
+                    if not (fillMode and (mergedInternalEdges[line.edgeKey] or smoothEdges[line.edgeKey] or line.distance < minBuildLineLen)) then
                         table.insert(jobs, {
                             cframe = line.cframe,
                             size = Vector3.new(
@@ -2493,7 +2642,7 @@ local function buildCurrentLayerBlocks()
             end
             for _, line in ipairs(activeLines) do
                 if not line.priority and not line.isFilled and line.refPart then
-                    if not (fillMode and (mergedInternalEdges[line.edgeKey] or smoothEdges[line.edgeKey])) then
+                    if not (fillMode and (mergedInternalEdges[line.edgeKey] or smoothEdges[line.edgeKey] or line.distance < minBuildLineLen)) then
                         table.insert(jobs, {
                             cframe = line.cframe,
                             size = Vector3.new(
@@ -2551,9 +2700,7 @@ local function buildCurrentLayerBlocks()
 
                 local modeCfg = buildSpeedModes[currentBuildModeIndex]
                 local chunkEnd = math.min(chunkStart + modeCfg.chunkSize - 1, totalPlanned)
-                local chunkLen = chunkEnd - chunkStart + 1
 
-                -- 1) Equip BuildingTool ONCE for the entire chunk (and hook ChildAdded for O(1) spawn tracking)
                 local buildTool, buildAutoEq = equipToolFast(char, humanoid, {"BuildingTool"})
                 local buildRF = buildTool and buildTool:FindFirstChild("RF")
                 if not buildRF then
@@ -2569,74 +2716,93 @@ local function buildCurrentLayerBlocks()
                     end
                 end)
 
-                setStatus(string.format("Spawning %d-%d/%d...", chunkStart, chunkEnd, totalPlanned), Color3.fromRGB(255, 220, 0))
-
                 local directMatched = {}
                 local usedModels = {}
                 local currentData = blockDataObj.Value
-                local pendingSpawn = 0
                 local attemptedSpawn = 0
-                local lastSpawnReply = os.clock()
 
-                for idx = chunkStart, chunkEnd do
-                    if buildCancelled or not isAlive then break end
+                if modeCfg.allAtOnce then
+                    setStatus(string.format("Spawning all %d...", chunkEnd - chunkStart + 1), Color3.fromRGB(255, 220, 0))
+                    local pendingSpawn = 0
+                    local lastReply = os.clock()
 
-                    -- Sliding window throttling so network pipe stays saturated without frame lock or queue overflow
-                    while pendingSpawn >= modeCfg.maxInFlight and isAlive and not buildCancelled do
-                        if (os.clock() - lastSpawnReply) > modeCfg.stallTimeout then
-                            break
-                        end
-                        if modeCfg.pollStep > 0 then
-                            task.wait(modeCfg.pollStep)
-                        else
+                    for idx = chunkStart, chunkEnd do
+                        if buildCancelled or not isAlive then break end
+                        local job = jobs[idx]
+                        attemptedSpawn += 1
+                        pendingSpawn += 1
+                        task.spawn(function()
+                            local sOk, res = pcall(function()
+                                return buildRF:InvokeServer(selectedBlockName, currentData, nil, nil, true, job.cframe, nil, bind)
+                            end)
+                            if sOk and typeof(res) == "Instance" and res:IsA("Model") then
+                                directMatched[idx] = res
+                                usedModels[res] = true
+                            end
+                            lastReply = os.clock()
+                            pendingSpawn -= 1
+                        end)
+                        if attemptedSpawn % modeCfg.yieldEverySpawn == 0 then
                             task.wait()
                         end
                     end
-                    if buildCancelled or not isAlive then break end
 
-                    local job = jobs[idx]
-                    attemptedSpawn += 1
-                    pendingSpawn += 1
-                    task.spawn(function()
-                        local sOk, res = pcall(function()
-                            return buildRF:InvokeServer(selectedBlockName, currentData, nil, nil, true, job.cframe, nil, bind)
-                        end)
-                        if sOk and typeof(res) == "Instance" and res:IsA("Model") then
-                            directMatched[idx] = res
-                            usedModels[res] = true
+                    local waitStart = os.clock()
+                    while pendingSpawn > 0 and isAlive do
+                        if (os.clock() - lastReply) > modeCfg.stallTimeout and (os.clock() - waitStart) > modeCfg.stallTimeout then
+                            break
                         end
-                        lastSpawnReply = os.clock()
-                        pendingSpawn -= 1
-                    end)
-
-                    if attemptedSpawn % modeCfg.yieldEvery == 0 then
                         task.wait()
+                    end
+                else
+                    for wStart = chunkStart, chunkEnd, modeCfg.waveSize do
+                        if buildCancelled or not isAlive then break end
+                        local wEnd = math.min(wStart + modeCfg.waveSize - 1, chunkEnd)
+                        setStatus(string.format("Spawn %d-%d/%d...", wStart, wEnd, totalPlanned), Color3.fromRGB(255, 220, 0))
+
+                        local pendingSpawn = 0
+                        for idx = wStart, wEnd do
+                            local job = jobs[idx]
+                            attemptedSpawn += 1
+                            pendingSpawn += 1
+                            task.spawn(function()
+                                local sOk, res = pcall(function()
+                                    return buildRF:InvokeServer(selectedBlockName, currentData, nil, nil, true, job.cframe, nil, bind)
+                                end)
+                                if sOk and typeof(res) == "Instance" and res:IsA("Model") then
+                                    directMatched[idx] = res
+                                    usedModels[res] = true
+                                end
+                                pendingSpawn -= 1
+                            end)
+                        end
+
+                        local waited = 0
+                        while pendingSpawn > 0 and waited < modeCfg.waveTimeout and isAlive do
+                            if modeCfg.pollStep > 0 then
+                                waited += task.wait(modeCfg.pollStep)
+                            else
+                                waited += task.wait()
+                            end
+                        end
                     end
                 end
 
-                -- Wait for remaining in-flight spawns with smart inactivity stall guard
-                local waitStart = os.clock()
-                while pendingSpawn > 0 and isAlive and not buildCancelled do
-                    if (os.clock() - lastSpawnReply) > modeCfg.stallTimeout or (os.clock() - waitStart) > 8 then
-                        break
+                if attemptedSpawn > 0 then
+                    local prevLen = #newlySpawned
+                    for _ = 1, 5 do
+                        task.wait(0.05)
+                        if #newlySpawned == prevLen and #newlySpawned > 0 then
+                            break
+                        end
+                        prevLen = #newlySpawned
                     end
-                    if modeCfg.pollStep > 0 then
-                        task.wait(modeCfg.pollStep)
-                    else
-                        task.wait()
-                    end
-                end
-
-                -- Briefly allow final ChildAdded signals to fire if needed
-                if attemptedSpawn > 0 and #newlySpawned == 0 then
-                    task.wait()
                 end
 
                 if childConn then childConn:Disconnect() end
                 if buildAutoEq and humanoid then humanoid:UnequipTools() end
                 if not isAlive then break end
 
-                -- 2) Match spawned models in O(N) via spatial hash
                 local spatialGrid = {}
                 local unmatchedPool = {}
                 for _, child in ipairs(newlySpawned) do
@@ -2702,7 +2868,7 @@ local function buildCurrentLayerBlocks()
                             table.insert(pairsToScale, { job = job, model = bestEntry.model })
                         end
                     end
-                    if (idx - chunkStart + 1) % 500 == 0 then task.wait() end
+                    if (idx - chunkStart + 1) % 600 == 0 then task.wait() end
                 end
 
                 if #pairsToScale == 0 then
@@ -2713,7 +2879,6 @@ local function buildCurrentLayerBlocks()
                     break
                 end
 
-                -- 3) Equip ScalingTool ONCE and fire ScaleHack sliding window across ALL matched models!
                 local scaleTool, scaleAutoEq = equipToolFast(char, humanoid, {"ScalingTool", "ScaleTool"})
                 local scaleRF = scaleTool and scaleTool:FindFirstChild("RF")
                 if not scaleRF then
@@ -2722,75 +2887,82 @@ local function buildCurrentLayerBlocks()
                     return
                 end
 
-                setStatus(string.format("Scaling %d-%d/%d...", chunkStart, chunkStart + #pairsToScale - 1, totalPlanned), Color3.fromRGB(0, 255, 255))
-
-                local pendingScale = 0
-                local launchedScale = 0
-                local lastScaleReply = os.clock()
-
-                for _, item in ipairs(pairsToScale) do
-                    while pendingScale >= modeCfg.maxInFlight and isAlive do
-                        if (os.clock() - lastScaleReply) > modeCfg.stallTimeout then
-                            break
-                        end
-                        if modeCfg.pollStep > 0 then
-                            task.wait(modeCfg.pollStep)
-                        else
-                            task.wait()
-                        end
-                    end
-                    if not isAlive then break end
-
-                    local model = item.model
-                    local job = item.job
-                    local prim = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
-
-                    if prim then
-                        prim:BreakJoints()
-                        prim.Anchored = true
-                        prim.CFrame = job.cframe
-                        prim.Size = job.size
-
-                        launchedScale += 1
-                        pendingScale += 1
-                        task.spawn(function()
-                            local sOk = pcall(function()
-                                scaleRF:InvokeServer(model, job.size, job.cframe)
-                            end)
-                            if sOk then
-                                totalBuilt += 1
-                                if job.sourceLine then
-                                    job.sourceLine.isFilled = true
-                                    if job.sourceLine.refPart then
-                                        job.sourceLine.refPart.Transparency = 1
-                                    end
-                                    if job.sourceLine.priority then
-                                        removePriorityLine(job.sourceLine)
-                                    end
-                                elseif job.sourceFillPart then
-                                    job.sourceFillPart:SetAttribute("Built", true)
-                                    job.sourceFillPart.Transparency = 1
-                                end
-                            end
-                            lastScaleReply = os.clock()
-                            pendingScale -= 1
-                        end)
-
-                        if launchedScale % modeCfg.yieldEvery == 0 then
-                            task.wait()
-                        end
-                    end
+                if modeCfg.allAtOnce then
+                    setStatus(string.format("Scaling all %d...", #pairsToScale), Color3.fromRGB(0, 255, 255))
+                    scaleAllAtOnce(scaleRF, pairsToScale, modeCfg.yieldEveryScale, modeCfg.stallTimeout)
+                else
+                    setStatus(string.format("Scale %d-%d/%d...", chunkStart, chunkStart + #pairsToScale - 1, totalPlanned), Color3.fromRGB(0, 255, 255))
+                    runScaleWaves(scaleRF, pairsToScale, modeCfg.waveSize, modeCfg.pollStep, modeCfg.waveTimeout)
                 end
 
-                local scaleWaitStart = os.clock()
-                while pendingScale > 0 and isAlive do
-                    if (os.clock() - lastScaleReply) > modeCfg.stallTimeout or (os.clock() - scaleWaitStart) > 8 then
+                task.wait(0.15)
+
+                local pendingVerify = pairsToScale
+                for _ = 1, 3 do
+                    if not isAlive or #pendingVerify == 0 then break end
+                    local unscaled = {}
+                    for _, item in ipairs(pendingVerify) do
+                        local prim = item.model.PrimaryPart or item.model:FindFirstChildWhichIsA("BasePart")
+                        if isBlockVerifiedScaled(prim, item.job.cframe, item.job.size) then
+                            totalBuilt += 1
+                            local job = item.job
+                            if job.sourceLine then
+                                job.sourceLine.isFilled = true
+                                if job.sourceLine.refPart then
+                                    job.sourceLine.refPart.Transparency = 1
+                                end
+                                if job.sourceLine.priority then
+                                    removePriorityLine(job.sourceLine)
+                                end
+                            elseif job.sourceFillPart then
+                                job.sourceFillPart:SetAttribute("Built", true)
+                                job.sourceFillPart.Transparency = 1
+                            end
+                        elseif prim and prim.Parent then
+                            table.insert(unscaled, item)
+                        end
+                    end
+
+                    if #unscaled == 0 then
+                        pendingVerify = {}
                         break
                     end
-                    if modeCfg.pollStep > 0 then
-                        task.wait(modeCfg.pollStep)
+
+                    setStatus(string.format("Retry scale (%d)...", #unscaled), Color3.fromRGB(255, 200, 0))
+                    scaleTool, scaleAutoEq = equipToolFast(char, humanoid, {"ScalingTool", "ScaleTool"})
+                    scaleRF = scaleTool and scaleTool:FindFirstChild("RF")
+                    if not scaleRF then
+                        pendingVerify = unscaled
+                        break
+                    end
+                    if modeCfg.allAtOnce then
+                        scaleAllAtOnce(scaleRF, unscaled, modeCfg.yieldEveryScale, modeCfg.stallTimeout)
                     else
-                        task.wait()
+                        runScaleWaves(scaleRF, unscaled, math.min(modeCfg.waveSize, 150), modeCfg.pollStep, modeCfg.waveTimeout)
+                    end
+                    task.wait(0.2)
+                    pendingVerify = unscaled
+                end
+
+                for _, item in ipairs(pendingVerify) do
+                    local prim = item.model.PrimaryPart or item.model:FindFirstChildWhichIsA("BasePart")
+                    if isBlockVerifiedScaled(prim, item.job.cframe, item.job.size) then
+                        totalBuilt += 1
+                        local job = item.job
+                        if job.sourceLine then
+                            job.sourceLine.isFilled = true
+                            if job.sourceLine.refPart then
+                                job.sourceLine.refPart.Transparency = 1
+                            end
+                            if job.sourceLine.priority then
+                                removePriorityLine(job.sourceLine)
+                            end
+                        elseif job.sourceFillPart then
+                            job.sourceFillPart:SetAttribute("Built", true)
+                            job.sourceFillPart.Transparency = 1
+                        end
+                    else
+                        totalFailedScale += 1
                     end
                 end
 
@@ -2804,7 +2976,9 @@ local function buildCurrentLayerBlocks()
                 end
             end
 
-            if buildCancelled then
+            if totalFailedScale > 0 then
+                setStatus(string.format("Built %d/%d (%d unscaled)", totalBuilt, totalPlanned, totalFailedScale), Color3.fromRGB(255, 160, 0))
+            elseif buildCancelled then
                 setStatus(string.format("Stopped (%d/%d)", totalBuilt, totalPlanned), Color3.fromRGB(255, 180, 0))
             else
                 setStatus(string.format("Built %d/%d!", totalBuilt, totalPlanned), Color3.fromRGB(0, 255, 120))
